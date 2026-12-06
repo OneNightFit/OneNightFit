@@ -10,7 +10,7 @@ from rest_framework.views import APIView
 
 from inspo.models import Post, Tag
 from inspo.views import UPLOAD_CATEGORIES, _clean_hashtags, _validate_image
-from inspo.serializers import PostSerializer
+from inspo.serializers import PostSerializer, PostDetailSerializer
 from inspo.views import TAG_ALIASES
 
 
@@ -46,8 +46,11 @@ def post_list(request):
 @permission_classes([IsAuthenticatedOrReadOnly])
 def post_detail(request, pk):
     if request.method == "GET":
-        post = get_object_or_404(Post.objects.select_related("author", "tag"), pk=pk)
-        return Response(PostSerializer(post, context={"request": request}).data)
+        post = get_object_or_404(
+            Post.objects.select_related("author", "tag").prefetch_related("hashtags", "categories"), 
+            pk=pk
+        )
+        return Response(PostDetailSerializer(post, context={"request": request}).data)
 
     post = get_object_or_404(Post, pk=pk, author=request.user)
     if request.method == "DELETE":
