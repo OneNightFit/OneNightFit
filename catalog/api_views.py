@@ -7,7 +7,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from catalog.models import Product
-from catalog.permissions import IsSellerOrProductOwnerOrReadOnly
+from catalog.permissions import IsProductSellerOrReadOnly
 from catalog.serializers import ProductSerializer
 
 
@@ -20,15 +20,18 @@ def product_queryset():
 
 @api_view(["GET", "HEAD", "POST"])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsSellerOrProductOwnerOrReadOnly])
+@permission_classes([IsProductSellerOrReadOnly])
 def product_list(request):
     if request.method in ("GET", "HEAD"):
         products = product_queryset().order_by("name", "id")
         category = request.query_params.get("category", "").strip()
+        name = request.query_params.get("name", "").strip()
         query = request.query_params.get("q", "").strip()
         if category:
             products = products.filter(category=category)
-        if query:
+        if name:
+            products = products.filter(name__icontains=name)
+        elif query:
             products = products.filter(Q(name__icontains=query) | Q(description__icontains=query))
         serializer = ProductSerializer(products, many=True, context={"request": request})
         return Response(serializer.data)
@@ -41,12 +44,12 @@ def product_list(request):
 
 @api_view(["GET", "HEAD", "PUT", "PATCH", "DELETE"])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsSellerOrProductOwnerOrReadOnly])
+@permission_classes([IsProductSellerOrReadOnly])
 def product_detail(request, product_id):
     product = get_object_or_404(product_queryset(), pk=product_id)
     # DRF's function-view permission decorator checks view-level permissions;
     # explicitly enforce the owner check for unsafe detail requests.
-    permission = IsSellerOrProductOwnerOrReadOnly()
+    permission = IsProductSellerOrReadOnly()
     if not permission.has_object_permission(request, None, product):
         return Response({"detail": permission.message}, status=status.HTTP_403_FORBIDDEN)
 
