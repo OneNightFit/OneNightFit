@@ -5,4 +5,5 @@ python-dotenv
 whitenoise
 Pillow 
 requests
-djangorestframework
+djangorestframework~=3.18.3
+django-cors-headers
