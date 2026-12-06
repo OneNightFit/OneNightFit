@@ -64,3 +64,16 @@ class PostSerializer(serializers.ModelSerializer):
 
     def get_like_count(self, obj):
         return obj.likes.count()
+
+class PostDetailSerializer(PostSerializer):
+    hashtags = serializers.SerializerMethodField()
+    categories = serializers.SerializerMethodField()
+    
+    class Meta(PostSerializer.Meta):
+        fields = PostSerializer.Meta.fields + ["hashtags", "categories", "created_at"]
+        
+    def get_hashtags(self, obj):
+        return [t.name for t in obj.hashtags.all()]
+    
+    def get_categories(self, obj):
+        return [t.name for t in obj.categories.all()]
