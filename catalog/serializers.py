@@ -15,6 +15,7 @@ class ProductSerializer(serializers.ModelSerializer):
     average_rating = serializers.FloatField(read_only=True)
     rating_count = serializers.IntegerField(read_only=True)
     is_wishlisted = serializers.SerializerMethodField()
+    is_in_cart = serializers.SerializerMethodField()
     is_owner = serializers.SerializerMethodField()
     wishlisted_by = serializers.PrimaryKeyRelatedField(many=True, read_only=True)
 
@@ -24,12 +25,12 @@ class ProductSerializer(serializers.ModelSerializer):
             "id", "name", "description", "image", "image_file", "image_src",
             "price", "category", "category_display", "size", "size_display",
             "seller", "seller_display", "average_rating", "rating_count",
-            "wishlisted_by", "is_wishlisted", "is_owner",
+            "wishlisted_by", "is_wishlisted", "is_in_cart", "is_owner",
         ]
         read_only_fields = [
             "id", "seller", "seller_display", "image_src", "category_display",
             "size_display", "average_rating", "rating_count", "wishlisted_by",
-            "is_wishlisted", "is_owner",
+            "is_wishlisted", "is_in_cart", "is_owner",
         ]
 
     def validate_name(self, value):
@@ -72,6 +73,23 @@ class ProductSerializer(serializers.ModelSerializer):
             and request.user.is_authenticated
             and obj.wishlisted_by.filter(pk=request.user.pk).exists()
         )
+
+    def get_is_in_cart(self, obj):
+        request = self.context.get("request")
+        if not request or not request.user.is_authenticated:
+            return False
+
+        # API querysets annotate this value to avoid one cart query per product.
+        annotated_value = getattr(obj, "in_cart_for_user", None)
+        if annotated_value is not None:
+            return annotated_value
+
+        from cart.models import CartItem
+
+        return CartItem.objects.filter(
+            cart__user=request.user,
+            product_id=obj.pk,
+        ).exists()
 
     def get_is_owner(self, obj):
         request = self.context.get("request")
