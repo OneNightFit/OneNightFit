@@ -4,6 +4,7 @@ import uuid
 from decimal import Decimal
 
 from django.contrib.auth.models import User
+from django.test import Client
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -80,6 +81,11 @@ class CatalogAPITestCase(APITestCase):
         response = self.client.get(self.list_url, {"q": "no matching product"})
         self.assertEqual(response.data, [])
 
+        response = self.client.get(self.list_url, {"name": "EVENING"})
+        self.assertEqual([item["id"] for item in response.data], [str(other_product.pk)])
+        response = self.client.get(self.list_url, {"name": "special occasion"})
+        self.assertEqual(response.data, [])
+
     def test_missing_product_returns_not_found(self):
         url = reverse("api:product-detail", args=[uuid.uuid4()])
 
@@ -96,6 +102,44 @@ class CatalogAPITestCase(APITestCase):
         response = self.client.post(self.list_url, self.payload, format="json")
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
         self.assertEqual(Product.objects.count(), 1)
+
+    def test_guest_and_buyer_cannot_update_or_delete_products(self):
+        for method in ("patch", "delete"):
+            with self.subTest(user="guest", method=method):
+                response = getattr(self.client, method)(
+                    self.detail_url,
+                    {"name": "Unauthorized change"} if method == "patch" else None,
+                    format="json" if method == "patch" else None,
+                )
+                self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.client.force_authenticate(user=self.buyer)
+        for method in ("patch", "delete"):
+            with self.subTest(user="buyer", method=method):
+                response = getattr(self.client, method)(
+                    self.detail_url,
+                    {"name": "Unauthorized change"} if method == "patch" else None,
+                    format="json" if method == "patch" else None,
+                )
+                self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_superuser_can_create_and_change_products(self):
+        admin = User.objects.create_superuser(
+            username="admin", email="admin@example.com", password="admin-password"
+        )
+        self.client.force_authenticate(user=admin)
+
+        response = self.client.post(self.list_url, self.payload, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        created = Product.objects.get(pk=response.data["id"])
+        self.assertEqual(created.seller, admin)
+
+        response = self.client.patch(
+            self.detail_url, {"name": "Changed by admin"}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.name, "Changed by admin")
 
     def test_seller_can_create_product_and_seller_is_taken_from_session(self):
         self.client.force_authenticate(user=self.seller)
@@ -162,6 +206,42 @@ class CatalogAPITestCase(APITestCase):
                 self.assertIn(field, response.data)
 
         self.assertEqual(Product.objects.count(), 1)
+
+    def test_serializer_strips_html_tags_from_name_and_description(self):
+        self.client.force_authenticate(user=self.seller)
+
+        response = self.client.post(
+            self.list_url,
+            {
+                **self.payload,
+                "name": "A <b>Flannel</b> Shirt",
+                "description": "<p>Soft cotton.</p>",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["name"], "A Flannel Shirt")
+        self.assertEqual(response.data["description"], "Soft cotton.")
+
+    def test_session_authentication_enforces_csrf_for_authenticated_mutations(self):
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.seller)
+
+        # The admin login page issues a CSRF cookie even though API GETs need not.
+        client.get(reverse("admin:login"))
+        csrf_token = client.cookies["csrftoken"].value
+
+        response = client.post(self.list_url, self.payload, content_type="application/json")
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+        response = client.post(
+            self.list_url,
+            self.payload,
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
 
     def test_seller_cannot_assign_wishlist_or_computed_values(self):
         self.client.force_authenticate(user=self.seller)
