@@ -6,6 +6,7 @@ from rest_framework.decorators import api_view, authentication_classes, permissi
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from cart.catalog import unavailable_product_ids
 from catalog.models import Product
 from catalog.permissions import IsProductSellerOrReadOnly
 from catalog.serializers import ProductSerializer
@@ -23,12 +24,21 @@ def product_queryset():
 @permission_classes([IsProductSellerOrReadOnly])
 def product_list(request):
     if request.method in ("GET", "HEAD"):
-        products = product_queryset().order_by("name", "id")
-        category = request.query_params.get("category", "").strip()
+        unavailable_ids = unavailable_product_ids()
+        products = product_queryset().exclude(pk__in=unavailable_ids)
+        if IsProductSellerOrReadOnly.is_seller(request.user):
+            products = products.filter(seller=request.user)
+
+        products = products.order_by("name", "id")
+        categories = [
+            value.strip()
+            for value in request.query_params.getlist("category")
+            if value.strip()
+        ]
         name = request.query_params.get("name", "").strip()
         query = request.query_params.get("q", "").strip()
-        if category:
-            products = products.filter(category=category)
+        if categories:
+            products = products.filter(category__in=categories)
         if name:
             products = products.filter(name__icontains=name)
         elif query:
