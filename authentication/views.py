@@ -161,9 +161,12 @@ def edit_profile_view(request):
 @login_required
 def change_password_view(request):
     form = PasswordChangeForm(request.user, request.POST or None)
+    if form.clean_old_password == form.new_password1:
+        messages.error(request, "Masukkan password yang berbeda") 
+        return redirect("authentication:change_password")
     if request.method == "POST" and form.is_valid():
         user = form.save()
-        update_session_auth_hash(request, user)  # sesi tetap aktif
+        update_session_auth_hash(request, user)  
         messages.success(request, "Your password has been changed.")
         return redirect("authentication:profile")
     return render(request, "authentication/change_password.html", {"form": form})

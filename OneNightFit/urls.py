@@ -29,6 +29,7 @@ urlpatterns = [
     path('', include('cart.urls')),
     path('', include('authentication.urls')),
     path('api/v1/catalog/', include('catalog.api_urls')),
+    path('api/v1/auth/', include('authentication.api_urls')),
     path('api-auth/', include('rest_framework.urls')),
 ]
 

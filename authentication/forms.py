@@ -42,7 +42,7 @@ class SignUpForm(forms.Form):
             password=data["password"],
             first_name=data["full_name"].strip(),
         )
-        profile = user.profile  # dibuat oleh signal
+        profile = user.profile 
         profile.role = data["role"]
         if profile.is_seller:
             profile.shop_name = data["shop_name"].strip()
@@ -51,8 +51,6 @@ class SignUpForm(forms.Form):
 
 
 class LoginForm(AuthenticationForm):
-    """Login memakai email (disimpan sebagai username)."""
-
     username = forms.EmailField(label="Email")
     password = forms.CharField(label="Password", widget=forms.PasswordInput)
 
@@ -65,8 +63,6 @@ class LoginForm(AuthenticationForm):
         return self.cleaned_data["username"].lower()
 
 class EditProfileForm(forms.ModelForm):
-    """Form edit profil. Field yang tampil berbeda untuk Buyer dan Seller."""
-
     SELLER_ONLY = ("shop_name", "shop_description")
     BUYER_ONLY = ("clothing_size", "chest_cm", "height_cm", "waist_cm", "favorite_styles")
 

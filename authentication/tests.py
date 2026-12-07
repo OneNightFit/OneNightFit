@@ -632,7 +632,7 @@ class ChangePasswordViewTests(BaseTestCase):
         self.assertEqual(response.status_code, 200)
         user.refresh_from_db()
         self.assertTrue(user.check_password(PASSWORD))
-
+    
     def test_mismatched_new_passwords(self):
         user = make_user()
         self.client.force_login(user)
