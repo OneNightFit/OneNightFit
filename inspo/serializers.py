@@ -68,12 +68,19 @@ class PostSerializer(serializers.ModelSerializer):
 class PostDetailSerializer(PostSerializer):
     hashtags = serializers.SerializerMethodField()
     categories = serializers.SerializerMethodField()
+    saved = serializers.SerializerMethodField()
     
     class Meta(PostSerializer.Meta):
-        fields = PostSerializer.Meta.fields + ["hashtags", "categories", "created_at"]
+        fields = PostSerializer.Meta.fields + ["hashtags", "categories", "created_at", "saved"]
         
     def get_hashtags(self, obj):
         return [t.name for t in obj.hashtags.all()]
     
     def get_categories(self, obj):
         return [t.name for t in obj.categories.all()]
+    
+    def get_saved (self, obj):
+        request = self.context.get("request")
+        if request is None or not request.user.is_authenticated:
+            return False
+        return obj.bookmarks.filter(user=request.user).exists()
