@@ -5,7 +5,10 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
-
+from datetime import date,datetime
+from decimal import Decimal
+from django.forms.models import model_to_dict
+from cart.reports import get_seller_report
 from .models import Profile
 from .serializers import ProfileSerializer
 
@@ -19,6 +22,24 @@ def _parse_request_data(request):
             return {}
     return request.POST
 
+def _serialize_value(val):
+    """Mengonversi tipe data Python/Django (Decimal, date, Model) agar aman di-JSON-kan."""
+    if isinstance(val, Decimal):
+        return float(val)
+    if isinstance(val, (datetime, date)):
+        return val.isoformat()
+    if hasattr(val, "url"):  # ImageField / FileField
+        return val.url if val else None
+    if hasattr(val, "pk"):  # ForeignKey object
+        return {
+            "id": val.pk,
+            "name": getattr(val, "name", getattr(val, "title", str(val))),
+        }
+    if isinstance(val, dict):
+        return {k: _serialize_value(v) for k, v in val.items()}
+    if isinstance(val, (list, tuple)):
+        return [_serialize_value(v) for v in val]
+    return val
 
 @csrf_exempt
 @api_view(["POST"])
@@ -205,3 +226,66 @@ def api_change_password(request):
     request.user.save()
     update_session_auth_hash(request, request.user)
     return JsonResponse({"status": True, "message": "Password berhasil diubah!"}, status=200)
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def api_rentals(request):
+    """Mengambil riwayat penyewaan milik buyer yang sedang login."""
+    profile, _ = Profile.objects.get_or_create(user=request.user)
+    if not profile.is_buyer:
+        return JsonResponse(
+            {"status": False, "message": "Hanya akun Buyer yang dapat mengakses riwayat penyewaan."},
+            status=403,
+        )
+
+    rentals_qs = request.user.rentals.all().order_by("-created_at")
+    rentals_data = []
+    for rental in rentals_qs:
+        item = model_to_dict(rental)
+        # Sertakan field auto_now_add seperti created_at jika tidak masuk model_to_dict
+        if hasattr(rental, "created_at"):
+            item["created_at"] = rental.created_at
+        # Sertakan detail produk terkait jika ada relasi ke outfit/product
+        for rel_name in ("product", "outfit", "item"):
+            if hasattr(rental, rel_name):
+                rel_obj = getattr(rental, rel_name)
+                if rel_obj is not None:
+                    item[f"{rel_name}_detail"] = {
+                        "id": rel_obj.pk,
+                        "name": getattr(rel_obj, "name", getattr(rel_obj, "title", str(rel_obj))),
+                        "image": _serialize_value(getattr(rel_obj, "image", None)),
+                    }
+        rentals_data.append(_serialize_value(item))
+
+    return JsonResponse(
+        {
+            "status": True,
+            "count": len(rentals_data),
+            "rentals": rentals_data,
+        },
+        status=200,
+    )
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def api_shop_report(request):
+    """Mengambil laporan toko milik seller yang sedang login."""
+    profile, _ = Profile.objects.get_or_create(user=request.user)
+    if not profile.is_seller:
+        return JsonResponse(
+            {"status": False, "message": "Hanya akun Seller yang dapat mengakses laporan toko."},
+            status=403,
+        )
+
+    raw_report = get_seller_report(request.user)
+    serialized_report = _serialize_value(raw_report)
+
+    return JsonResponse(
+        {
+            "status": True,
+            "shop_name": profile.shop_name,
+            "report": serialized_report,
+        },
+        status=200,
+    )
