@@ -8,7 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 
-from inspo.models import Post, Tag
+from inspo.models import Post, Tag, Bookmark, Like
 from inspo.views import UPLOAD_CATEGORIES, _clean_hashtags, _validate_image
 from inspo.serializers import PostSerializer, PostDetailSerializer
 from inspo.views import TAG_ALIASES
@@ -105,3 +105,24 @@ class PostCreateView(APIView):
             [Tag.objects.get_or_create(name=n)[0] for n in _clean_hashtags(hashtags_raw)]
         )
         return Response({"id": post.pk}, status=status.HTTP_201_CREATED)
+    
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def like_toggle(request, pk):
+    post = get_object_or_404(Post, pk=pk)
+    like, created = Like.objects.get_or_create(user=request.user, post=post)
+    if not created:
+        like.delete()
+    return Response({"liked": created, "count": post.likes.count()})
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def bookmark_toggle(request, pk):
+    post = get_object_or_404(Post, pk=pk)
+    qs = Bookmark.objects.filter(user=request.user, post=post)
+    if qs.exists():
+        qs.delete()
+        return Response({"saved": False})
+    Bookmark.objects.create(user=request.user, post=post)
+    return Response({"saved": True})

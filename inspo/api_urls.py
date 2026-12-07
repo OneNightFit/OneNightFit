@@ -11,4 +11,6 @@ urlpatterns = [
     path("post/create/", api_views.PostCreateView.as_view(), name="api-post-create"),
     ##coba coba aj
     path("dev-login/", obtain_auth_token, name="api-dev-login"),
+    path("posts/<int:pk>/like/", api_views.like_toggle, name="like"),
+path("posts/<int:pk>/bookmark/", api_views.bookmark_toggle, name="bookmark"),
 ] 
