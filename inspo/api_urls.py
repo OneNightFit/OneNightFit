@@ -14,4 +14,5 @@ urlpatterns = [
     path("posts/<int:pk>/like/", api_views.like_toggle, name="like"),
     path("posts/<int:pk>/bookmark/", api_views.bookmark_toggle, name="bookmark"),
     path("bookmarks/", api_views.bookmark_list, name="bookmark-list"),
+    path("products/", api_views.product_list, name="product-list"),
 ]
