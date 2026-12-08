@@ -34,7 +34,7 @@ def _apply(request, change):
 class CartAPIView(APIView):
     """Dasar untuk semua view cart: autentikasi dan permission yang sama."""
 
-    authentication_classes = [DevAutoAuthentication, TokenAuthentication, SessionAuthentication]
+    authentication_classes = [TokenAuthentication, SessionAuthentication]
     permission_classes = [IsAuthenticated, IsBuyer]
 
 class CartView(CartAPIView):
