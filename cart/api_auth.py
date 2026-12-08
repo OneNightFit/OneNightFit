@@ -2,11 +2,6 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from rest_framework.authentication import BaseAuthentication
 
-from catalog.models import Product
-
-from . import catalog
-from .models import Cart, CartItem
-
 DEV_BUYER_DEFAULT_USERNAME = "dev_buyer"
 
 # Data dummy untuk akun dev. Hanya dipakai saat DEBUG=True.
@@ -38,23 +33,6 @@ def _sync_dev_profile(user):
         profile.save(update_fields=profile_changed)
 
 
-def _ensure_dev_cart_item(user):
-    """Mengisi cart dev dengan satu produk dummy dari Catalog yang sudah ada.
-
-    Hanya berjalan saat cart belum berisi produk, sehingga pilihan user tidak tertimpa.
-    Produk yang sedang disewa dilewati. Tidak ada produk baru yang dibuat.
-    """
-    cart, _ = Cart.objects.get_or_create(user=user)
-    if cart.items.filter(product__isnull=False).exists():
-        return
-
-    rented_ids = catalog.unavailable_product_ids()
-    product = Product.objects.exclude(pk__in=rented_ids).order_by("name").first()
-    if product is None:
-        # Belum ada produk di Catalog. Jalankan import_catalog terlebih dahulu.
-        return
-    CartItem.objects.get_or_create(cart=cart, product=product, defaults={"days": 1, "selected": True})
-
 def get_dev_user():
     """Mengambil user dev untuk API cart. Hanya tersedia saat DEBUG=True."""
     if not settings.DEBUG:
@@ -67,7 +45,6 @@ def get_dev_user():
     if getattr(user.profile, "is_seller", False):
         return None
     _sync_dev_profile(user)
-    _ensure_dev_cart_item(user)
     return user
 
 class DevAutoAuthentication(BaseAuthentication):
