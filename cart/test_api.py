@@ -221,3 +221,33 @@ class CartCheckoutApiTests(APITestCase):
         self.assertEqual(response.status_code, 409)
         self.assertEqual(Rental.objects.filter(buyer=self.buyer).count(), 0)
         self.assertTrue(CartItem.objects.filter(cart__user=self.buyer, product=self.product).exists())
+
+
+
+class CartRecommendationTests(APITestCase):
+    """Rekomendasi acak dari Catalog: tersedia dan belum ada di cart."""
+
+    def setUp(self):
+        self.buyer = make_user("rec-buyer")
+        self.token = Token.objects.create(user=self.buyer)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+        self.in_cart = make_product(name="In cart")
+        self.rented = make_product(name="Rented")
+        for i in range(3):
+            make_product(name=f"Other {i}")
+        Rental.objects.create(
+            buyer=make_user("rec-holder"), product_uuid=self.rented.pk,
+            product_name=self.rented.name, image="", store_slug="s", store_name="S",
+            price_per_day=25000, days=1, total=25000,
+        )
+        self.client.post(ITEMS_URL, {"product_id": str(self.in_cart.pk), "days": 1}, format="json")
+
+    def test_recommendations_exclude_cart_items_and_rented_products(self):
+        ids = [r["id"] for r in self.client.get(CART_URL).json()["cart"]["recommendations"]]
+        self.assertNotIn(str(self.in_cart.pk), ids)
+        self.assertNotIn(str(self.rented.pk), ids)
+        self.assertLessEqual(len(ids), 4)
+
+    def test_recommendations_included_after_cart_action(self):
+        response = self.client.patch(f"{ITEMS_URL}{self.in_cart.pk}/", {"days": 2}, format="json")
+        self.assertIn("recommendations", response.json()["cart"])

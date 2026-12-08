@@ -11,7 +11,6 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import services, storage, catalog
-from .api_auth import DevAutoAuthentication
 from .api_permissions import IsBuyer
 from .models import Cart, Rental
 from .serializers import (
@@ -21,6 +20,23 @@ from .serializers import (
     UpdateItemSerializer,
 )
 
+def _recommendations(state):
+    """Produk acak dari Catalog yang tersedia dan belum ada di cart."""
+    cart_ids = [item["id"] for item in state["items"]]
+    return [
+        {
+            "id": str(p["id"]),
+            "name": p["name"],
+            "image": p["image"],
+            "size": p["size"],
+            "store_name": p["store_name"],
+            "price": p["price"],
+            "price_display": services.format_rupiah(p["price"]) + "/Day",
+            "rating": p["rating"],
+        }
+        for p in catalog.recommended_products(exclude_ids=cart_ids, limit=4)
+    ]
+
 def _apply(request, change):
     """Memuat keranjang, menjalankan perubahan, menyimpan, lalu mengembalikan ringkasan."""
     state = storage.load_state(request.user)
@@ -29,7 +45,10 @@ def _apply(request, change):
     except services.CartError as exc:
         return Response({"ok": False, "error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
     storage.save_state(request.user, state)
-    return Response({"ok": True, "cart": services.build_cart(state)})
+    return Response({
+        "ok": True,
+        "cart": {**services.build_cart(state), "recommendations": _recommendations(state)},
+    })
 
 class CartAPIView(APIView):
     """Dasar untuk semua view cart: autentikasi dan permission yang sama."""
@@ -42,7 +61,10 @@ class CartView(CartAPIView):
 
     def get(self, request):
         state = storage.load_state(request.user)
-        return Response({"ok": True, "cart": services.build_cart(state)})
+        return Response({
+            "ok": True,
+            "cart": {**services.build_cart(state), "recommendations": _recommendations(state)},
+        })
 
 class CartItemListView(CartAPIView):
     """POST: menambahkan produk dari catalog ke keranjang."""
