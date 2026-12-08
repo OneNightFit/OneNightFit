@@ -1,7 +1,7 @@
 from django.db.models import Avg, Count, Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.authentication import SessionAuthentication
+from rest_framework.authentication import SessionAuthentication, TokenAuthentication
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -28,7 +28,7 @@ def product_queryset(user=None):
 
 
 @api_view(["GET", "HEAD", "POST"])
-@authentication_classes([SessionAuthentication])
+@authentication_classes([TokenAuthentication, SessionAuthentication])
 @permission_classes([IsProductSellerOrReadOnly])
 def product_list(request):
     if request.method in ("GET", "HEAD"):
@@ -61,7 +61,7 @@ def product_list(request):
 
 
 @api_view(["GET", "HEAD", "PUT", "PATCH", "DELETE"])
-@authentication_classes([SessionAuthentication])
+@authentication_classes([TokenAuthentication, SessionAuthentication])
 @permission_classes([IsProductSellerOrReadOnly])
 def product_detail(request, product_id):
     product = get_object_or_404(product_queryset(request.user), pk=product_id)
@@ -90,7 +90,7 @@ def product_detail(request, product_id):
 
 
 @api_view(["POST"])
-@authentication_classes([SessionAuthentication])
+@authentication_classes([TokenAuthentication, SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def product_wishlist(request, product_id):
     product = get_object_or_404(product_queryset(request.user), pk=product_id)

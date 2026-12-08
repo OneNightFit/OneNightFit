@@ -20,3 +20,6 @@ media/
 .coverage
 .coverage.*
 htmlcov/
+
+# Archives
+catalog/DRF_API.md
