@@ -38,7 +38,7 @@ def post_list(request):
 
     serializer = PostSerializer(data=request.data, context={"request": request})
     serializer.is_valid(raise_exception=True)
-    serializer.save(author=request.user)       
+    serializer.save(author=request.user)
     return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
@@ -47,7 +47,7 @@ def post_list(request):
 def post_detail(request, pk):
     if request.method == "GET":
         post = get_object_or_404(
-            Post.objects.select_related("author", "tag").prefetch_related("hashtags", "categories"), 
+            Post.objects.select_related("author", "tag").prefetch_related("hashtags", "categories"),
             pk=pk
         )
         return Response(PostDetailSerializer(post, context={"request": request}).data)
@@ -57,18 +57,44 @@ def post_detail(request, pk):
         post.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
+    image = request.FILES.get("image")
+    if image:
+        err = _validate_image(image)
+        if err:
+            return Response({"errors": [err]}, status=status.HTTP_400_BAD_REQUEST)
+
     serializer = PostSerializer(
         post, data=request.data, partial=request.method == "PATCH",
         context={"request": request},
     )
     serializer.is_valid(raise_exception=True)
-    serializer.save()
-    return Response(serializer.data)
+    post = serializer.save()
+
+    # Kategori & hashtag hanya diubah kalau field-nya memang dikirim,
+    # supaya PATCH yang cuma ganti judul tidak menghapus keduanya.
+    if "kategori" in request.data:
+        selected = [
+            k.strip()
+            for k in str(request.data.get("kategori", "")).split(",")
+            if k.strip() in UPLOAD_CATEGORIES
+        ]
+        cat_tags = [Tag.objects.get_or_create(name=c)[0] for c in selected]
+        post.categories.set(cat_tags)
+        post.tag = cat_tags[0] if cat_tags else None
+        post.save(update_fields=["tag", "updated_at"])
+    if "hashtags" in request.data:
+        post.hashtags.set(
+            [Tag.objects.get_or_create(name=n)[0]
+             for n in _clean_hashtags(str(request.data.get("hashtags", "")))]
+        )
+
+    return Response(PostDetailSerializer(post, context={"request": request}).data)
+
 
 class PostCreateView(APIView):
     permission_classes = [IsAuthenticated]
     parser_classes = [MultiPartParser, FormParser]
-    
+
     def post(self, request):
         image = request.FILES.get("image")
         title = request.data.get("title", "").strip()[:100]
@@ -79,7 +105,7 @@ class PostCreateView(APIView):
             for k in str(request.data.get("kategori", "")).split(",")
             if k.strip() in UPLOAD_CATEGORIES
         ]
-        
+
         errors = []
         if not title:
             errors.append("Judul wajib diisi.")
@@ -91,21 +117,22 @@ class PostCreateView(APIView):
                 errors.append(err)
         if errors:
             return Response({"errors": errors}, status=status.HTTP_400_BAD_REQUEST)
-        
+
         cat_tags = [Tag.objects.get_or_create(name=c)[0] for c in selected]
         post = Post.objects.create(
-            author = request.user,
-            title = title,
-            caption = caption,
-            image = image,
-            tag = cat_tags[0] if cat_tags else None,
+            author=request.user,
+            title=title,
+            caption=caption,
+            image=image,
+            tag=cat_tags[0] if cat_tags else None,
         )
         post.categories.set(cat_tags)
         post.hashtags.set(
             [Tag.objects.get_or_create(name=n)[0] for n in _clean_hashtags(hashtags_raw)]
         )
         return Response({"id": post.pk}, status=status.HTTP_201_CREATED)
-    
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def like_toggle(request, pk):
@@ -126,3 +153,15 @@ def bookmark_toggle(request, pk):
         return Response({"saved": False})
     Bookmark.objects.create(user=request.user, post=post)
     return Response({"saved": True})
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def bookmark_list(request):
+    bookmarks = (
+        Bookmark.objects.filter(user=request.user)
+        .select_related("post", "post__author", "post__tag")
+        .prefetch_related("post__categories", "post__hashtags")
+        .order_by("-id")
+    )
+    posts = [b.post for b in bookmarks]
+    return Response(PostSerializer(posts, many=True, context={"request": request}).data)
