@@ -26,3 +26,7 @@ class UpdateItemSerializer(serializers.Serializer):
 class SelectStoreSerializer(serializers.Serializer):
     store = serializers.CharField(max_length=100)
     selected = serializers.BooleanField()
+
+class CheckoutSerializer(serializers.Serializer):
+    shipping = serializers.DictField(child=serializers.CharField(max_length=20))
+    payment = serializers.CharField(max_length=20)
