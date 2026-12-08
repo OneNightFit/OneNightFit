@@ -10,7 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import services, storage
+from . import services, storage, catalog
 from .api_auth import DevAutoAuthentication
 from .api_permissions import IsBuyer
 from .models import Cart, Rental
@@ -141,6 +141,14 @@ class CartCheckoutView(CartAPIView):
                 Cart.objects.select_for_update().get(pk=cart.pk)
 
                 state = storage.load_state(user)
+
+                # Jika ada item terpilih yang sedang disewa orang lain, tolak dengan 409
+                selected_ids = [item["id"] for item in state["items"] if item["selected"]]
+                if selected_ids and catalog.unavailable_product_ids(selected_ids):
+                    return Response(
+                        {"ok": False, "errors": ["A product in this cart was just rented by someone else. Please review your cart."]},
+                        status=status.HTTP_409_CONFLICT,
+                    )
                 summary = services.checkout_summary(state)
 
                 errors = _profile_errors(user) or services.validate_checkout(

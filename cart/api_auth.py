@@ -86,3 +86,7 @@ class DevAutoAuthentication(BaseAuthentication):
         if user is None:
             return None
         return (user, None)
+
+    def authenticate_header(self, request):
+        # Dipakai DRF untuk memilih status 401 saat tidak ada user.
+        return "Token"
