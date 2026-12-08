@@ -178,3 +178,12 @@ if PRODUCTION:
         for origin in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",")
         if origin.strip()
     ]
+
+# DEV ONLY: matikan pembatasan seller pada Cart API selama pengembangan.
+# Set CART_RESTRICT_SELLERS=0 di environment. Nilai default tetap aktif.
+# Kembalikan ke default sebelum merge ke main.
+CART_RESTRICT_SELLERS = os.environ.get('CART_RESTRICT_SELLERS', '1') != '0'
+
+# DEV ONLY: user yang dipakai Cart API saat DEBUG=True dan request tanpa token.
+# Kosongkan atau hapus sebelum deploy.
+CART_DEV_AUTO_USERNAME = os.environ.get('CART_DEV_AUTO_USERNAME', '')
