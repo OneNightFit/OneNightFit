@@ -7,6 +7,11 @@ from catalog.models import Product
 
 
 class ProductSerializer(serializers.ModelSerializer):
+    image_source = serializers.ChoiceField(
+        choices=(("url", "URL"), ("upload", "Upload")),
+        required=False,
+        write_only=True,
+    )
     seller = serializers.CharField(source="seller.username", read_only=True, allow_null=True)
     seller_display = serializers.CharField(read_only=True)
     image_src = serializers.CharField(read_only=True)
@@ -15,21 +20,22 @@ class ProductSerializer(serializers.ModelSerializer):
     average_rating = serializers.FloatField(read_only=True)
     rating_count = serializers.IntegerField(read_only=True)
     is_wishlisted = serializers.SerializerMethodField()
+    is_in_cart = serializers.SerializerMethodField()
     is_owner = serializers.SerializerMethodField()
     wishlisted_by = serializers.PrimaryKeyRelatedField(many=True, read_only=True)
 
     class Meta:
         model = Product
         fields = [
-            "id", "name", "description", "image", "image_file", "image_src",
+            "id", "name", "description", "image", "image_file", "image_source", "image_src",
             "price", "category", "category_display", "size", "size_display",
             "seller", "seller_display", "average_rating", "rating_count",
-            "wishlisted_by", "is_wishlisted", "is_owner",
+            "wishlisted_by", "is_wishlisted", "is_in_cart", "is_owner",
         ]
         read_only_fields = [
             "id", "seller", "seller_display", "image_src", "category_display",
             "size_display", "average_rating", "rating_count", "wishlisted_by",
-            "is_wishlisted", "is_owner",
+            "is_wishlisted", "is_in_cart", "is_owner",
         ]
 
     def validate_name(self, value):
@@ -51,7 +57,12 @@ class ProductSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
-        if attrs.get("image") and attrs.get("image_file"):
+        image_source = attrs.pop("image_source", None)
+        if image_source == "url":
+            attrs["image_file"] = ""
+        elif image_source == "upload":
+            attrs["image"] = ""
+        elif attrs.get("image") and attrs.get("image_file"):
             raise serializers.ValidationError(
                 {"image": "Provide either an image URL or an uploaded image, not both."}
             )
@@ -60,7 +71,7 @@ class ProductSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         # Switching image sources should clear the previously saved source.
         if validated_data.get("image"):
-            validated_data["image_file"] = None
+            validated_data["image_file"] = ""
         elif validated_data.get("image_file"):
             validated_data["image"] = ""
         return super().update(instance, validated_data)
@@ -72,6 +83,23 @@ class ProductSerializer(serializers.ModelSerializer):
             and request.user.is_authenticated
             and obj.wishlisted_by.filter(pk=request.user.pk).exists()
         )
+
+    def get_is_in_cart(self, obj):
+        request = self.context.get("request")
+        if not request or not request.user.is_authenticated:
+            return False
+
+        # API querysets annotate this value to avoid one cart query per product.
+        annotated_value = getattr(obj, "in_cart_for_user", None)
+        if annotated_value is not None:
+            return annotated_value
+
+        from cart.models import CartItem
+
+        return CartItem.objects.filter(
+            cart__user=request.user,
+            product_id=obj.pk,
+        ).exists()
 
     def get_is_owner(self, obj):
         request = self.context.get("request")

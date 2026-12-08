@@ -15,7 +15,7 @@
             <button type="button" class="button button-secondary"
                     popovertarget="delete-product-modal"
                     popovertargetaction="hide">Batal</button>
-            <form id="delete-product-form" method="post" action="{% url 'catalog:delete_product_ajax' '00000000-0000-0000-0000-000000000000' %}">
+            <form id="delete-product-form" method="post" action="{% url 'api:product-detail' '00000000-0000-0000-0000-000000000000' %}">
                 {% csrf_token %}
                 <button type="submit" class="button button-danger">Ya, Hapus</button>
             </form>

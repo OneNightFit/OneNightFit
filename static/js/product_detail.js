@@ -21,10 +21,11 @@
         $('#detail-rating').textContent = `Rating: ${p.average_rating}`;
         $('#detail-reviews').textContent = `Rated by ${p.rating_count} people`;
         $('#detail-seller').textContent = `Store: ${p.seller_display}`;
-        $('#detail-meta').textContent = `Ukuran: ${p.size}`;
+        $('#detail-meta').textContent = `Ukuran: ${p.size_display || p.size}`;
 
         const img = $('#detail-image');
-        if (p.image) { img.src = p.image; img.alt = p.name; img.hidden = false; }
+        const imageUrl = p.image_src || p.image;
+        if (imageUrl) { img.src = imageUrl; img.alt = p.name; img.hidden = false; }
         else { img.removeAttribute('src'); img.hidden = true; }
 
         const wl = $('#detail-wishlist');
@@ -47,7 +48,7 @@
                     headers: { 'Accept': 'application/json' },
                 });
                 if (!res.ok) throw new Error('not found');
-                p = (await res.json()).fields;
+                p = await res.json();
                 cache.set(id, p);
             }
             modal.dataset.id = id;
@@ -72,7 +73,7 @@
                 body: new URLSearchParams({ product_id: id }),
             });
             const result = await res.json().catch(() => ({}));
-            if (res.status === 401) {
+            if (res.status === 401 || (res.status === 403 && /authentication credentials were not provided/i.test(result.detail || ''))) {
                 notify('Gagal menambahkan produk', result.error || result.message || 'Harap login terlebih dahulu.', 'error');
                 const loginUrl = modal.dataset.loginUrl || '/login/';
                 window.setTimeout(() => { window.location.href = loginUrl; }, 3200);
@@ -80,7 +81,7 @@
             }
             const message = res.ok
                 ? (result.message || 'Produk berhasil ditambahkan ke keranjang.')
-                : (result.error || result.message || `Terjadi kesalahan saat menambahkan produk (status ${res.status}).`);
+                : (result.detail || result.error || result.message || `Terjadi kesalahan saat menambahkan produk (status ${res.status}).`);
             if (res.ok) {
                 const button = $('#detail-cart');
                 button.classList.remove('button-primary');
@@ -107,16 +108,12 @@
                     'Accept': 'application/json',
                 },
             });
-            if (res.redirected && res.url.includes('/login')) {
-                window.location.href = res.url;
-                return;
-            }
-            if (res.status === 401) {
+            const result = await res.json().catch(() => ({}));
+            if (res.status === 401 || (res.status === 403 && /authentication credentials were not provided/i.test(result.detail || ''))) {
                 window.location.href = modal.dataset.loginUrl || '/login/';
                 return;
             }
-            const result = await res.json().catch(() => ({}));
-            if (!res.ok) return notify('Gagal', result.message || 'Gagal memperbarui wishlist.', 'error');
+            if (!res.ok) return notify('Gagal', result.detail || result.message || 'Gagal memperbarui wishlist.', 'error');
 
             const on = !!result.is_wishlisted;
             button.classList.toggle('is-wishlisted', on);

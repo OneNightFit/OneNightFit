@@ -1,4 +1,4 @@
-from django.db.models import Avg, Count, Q
+from django.db.models import Avg, Count, Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
@@ -6,16 +6,25 @@ from rest_framework.decorators import api_view, authentication_classes, permissi
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from cart.catalog import unavailable_product_ids
+from cart.models import CartItem
 from catalog.models import Product
 from catalog.permissions import IsProductSellerOrReadOnly
 from catalog.serializers import ProductSerializer
 
 
-def product_queryset():
-    return Product.objects.select_related("seller", "seller__profile").annotate(
+def product_queryset(user=None):
+    products = Product.objects.select_related("seller", "seller__profile").annotate(
         avg_score=Avg("ratings__score"),
         ratings_cnt=Count("ratings", distinct=True),
     )
+    if user and user.is_authenticated:
+        products = products.annotate(
+            in_cart_for_user=Exists(
+                CartItem.objects.filter(cart__user=user, product_id=OuterRef("pk"))
+            )
+        )
+    return products
 
 
 @api_view(["GET", "HEAD", "POST"])
@@ -23,12 +32,21 @@ def product_queryset():
 @permission_classes([IsProductSellerOrReadOnly])
 def product_list(request):
     if request.method in ("GET", "HEAD"):
-        products = product_queryset().order_by("name", "id")
-        category = request.query_params.get("category", "").strip()
+        unavailable_ids = unavailable_product_ids()
+        products = product_queryset(request.user).exclude(pk__in=unavailable_ids)
+        if IsProductSellerOrReadOnly.is_seller(request.user):
+            products = products.filter(seller=request.user)
+
+        products = products.order_by("name", "id")
+        categories = [
+            value.strip()
+            for value in request.query_params.getlist("category")
+            if value.strip()
+        ]
         name = request.query_params.get("name", "").strip()
         query = request.query_params.get("q", "").strip()
-        if category:
-            products = products.filter(category=category)
+        if categories:
+            products = products.filter(category__in=categories)
         if name:
             products = products.filter(name__icontains=name)
         elif query:
@@ -46,7 +64,7 @@ def product_list(request):
 @authentication_classes([SessionAuthentication])
 @permission_classes([IsProductSellerOrReadOnly])
 def product_detail(request, product_id):
-    product = get_object_or_404(product_queryset(), pk=product_id)
+    product = get_object_or_404(product_queryset(request.user), pk=product_id)
     # DRF's function-view permission decorator checks view-level permissions;
     # explicitly enforce the owner check for unsafe detail requests.
     permission = IsProductSellerOrReadOnly()
@@ -75,7 +93,7 @@ def product_detail(request, product_id):
 @authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def product_wishlist(request, product_id):
-    product = get_object_or_404(product_queryset(), pk=product_id)
+    product = get_object_or_404(product_queryset(request.user), pk=product_id)
     if product.wishlisted_by.filter(pk=request.user.pk).exists():
         product.wishlisted_by.remove(request.user)
     else:

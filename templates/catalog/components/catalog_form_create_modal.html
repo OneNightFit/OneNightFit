@@ -21,7 +21,7 @@
         <form id="add-product-form"
               method="post"
               enctype="multipart/form-data"
-              action="{% url 'catalog:create_product_ajax' %}"
+              action="{% url 'api:product-list' %}"
               class="product-form">
             {% csrf_token %}
             {% for field in form %}

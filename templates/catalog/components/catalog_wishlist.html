@@ -1,10 +1,37 @@
-<form method="post" action="{% url 'catalog:toggle_wishlist' product.id %}" class="wishlist-form">
+<form method="post" action="{% url 'api:product-wishlist' product.id %}" class="wishlist-form">
     {% csrf_token %}
     <button type="submit"
             class="button button-star{% if user in product.wishlisted_by.all %} is-wishlisted{% endif %}"
             title="{% if product.wishlisted_by.all %}Dimasukkan ke wishlist oleh {{ product.wishlisted_by.all|join:', ' }}{% else %}Jadilah yang pertama memasukkan ke wishlist{% endif %}">
         <span aria-hidden="true">🤍</span>
-        {% if user in product.wishlisted_by.all %}Undo add to wishlist{% else %}Add to wishlist{% endif %}
+        <span class="wishlist-label">{% if user in product.wishlisted_by.all %}Undo add to wishlist{% else %}Add to wishlist{% endif %}</span>
         <span class="star-count">{{ product.wishlisted_by.count }}</span>
     </button>
 </form>
+<script>
+  document.querySelectorAll('.wishlist-form').forEach(form => {
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const button = form.querySelector('button[type="submit"]');
+      const response = await fetch(form.action, {
+        method: 'POST',
+        headers: {
+          'X-CSRFToken': form.querySelector('[name="csrfmiddlewaretoken"]').value,
+          'Accept': 'application/json',
+        },
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (response.status === 401 || (response.status === 403 && /authentication credentials were not provided/i.test(result.detail || ''))) {
+          window.location.href = "{% url 'authentication:login' %}";
+        }
+        return;
+      }
+      button.classList.toggle('is-wishlisted', result.is_wishlisted);
+      button.querySelector('.wishlist-label').textContent = result.is_wishlisted
+        ? 'Undo add to wishlist'
+        : 'Add to wishlist';
+      button.querySelector('.star-count').textContent = result.wishlisted_by.length;
+    });
+  });
+</script>

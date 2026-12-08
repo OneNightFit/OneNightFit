@@ -48,8 +48,8 @@
         if (!res.ok) throw new Error('Gagal memuat detail produk');
         const productJson = await res.json();
 
-        // Karena view Django mengembalikan format {"pk": "...", "fields": {...}}
-        const fields = productJson.fields;
+        // DRF mengembalikan data produk langsung di tingkat teratas.
+        const fields = productJson;
 
         // Helper untuk mengisi teks dengan aman
         const setTxt = (id, text) => {
@@ -69,8 +69,8 @@
         // Handle Gambar
         const imgEl = document.getElementById('detail-image');
         if (imgEl) {
-          if (fields.image) {
-            imgEl.src = fields.image;
+          if (fields.image_src || fields.image) {
+            imgEl.src = fields.image_src || fields.image;
             imgEl.hidden = false;
           } else {
             imgEl.hidden = true;
@@ -80,7 +80,9 @@
         // Karena dibuka dari halaman wishlist, tombol di modal otomatis bertuliskan "Remove from wishlist"
         if (detailWishlistBtn) {
           detailWishlistBtn.textContent = "Remove from wishlist";
+          detailWishlistBtn.classList.add('is-wishlisted');
         }
+        modal.dataset.id = currentProductId;
 
         // Buka modal popover HTML
         if (modal && typeof modal.showPopover === 'function') {
@@ -95,51 +97,14 @@
     });
   }
 
-  // 2. Saat tombol Wishlist di dalam modal diklik (Menghapus item secara instan tanpa refresh)
-  if (detailWishlistBtn) {
-    detailWishlistBtn.addEventListener('click', async () => {
-      if (!currentProductId) return;
+  // Product detail handles the DRF request; remove the card after it dispatches the change.
+  document.addEventListener('product:changed', event => {
+    if (!currentProductId || event.detail?.id !== currentProductId) return;
+    if (detailWishlistBtn?.classList.contains('is-wishlisted')) return;
 
-      const baseToggleUrl = modal.getAttribute('data-wishlist-url');
-      const toggleUrl = baseToggleUrl.replace('00000000-0000-0000-0000-000000000000', currentProductId);
-      const csrfToken = modal.getAttribute('data-csrf');
-
-      try {
-        const res = await fetch(toggleUrl, {
-          method: 'POST',
-          headers: {
-            'X-CSRFToken': csrfToken,
-            'X-Requested-With': 'XMLHttpRequest',
-            'Accept': 'application/json',
-          },
-        });
-
-        if (!res.ok) throw new Error('Gagal memperbarui wishlist');
-        const data = await res.json();
-
-        // Jika berhasil dihapus dari wishlist (is_wishlisted == false)
-        if (!data.is_wishlisted) {
-          // Hapus card dari grid wishlist di bawah seketika
-          const cardToRemove = document.getElementById(`wishlist-card-${currentProductId}`);
-          if (cardToRemove) {
-            cardToRemove.remove();
-          }
-          
-          // Update hitungan counter angka dan state kosong
-          refreshWishlistUI();
-
-          // Tutup modal otomatis
-          if (modal && typeof modal.hidePopover === 'function') {
-            modal.hidePopover();
-          } else if (modal) {
-            modal.style.display = 'none';
-          }
-        }
-      } catch (err) {
-        console.error(err);
-        alert('Gagal memperbarui wishlist.');
-      }
-    });
-  }
+    document.getElementById(`wishlist-card-${currentProductId}`)?.remove();
+    refreshWishlistUI();
+    if (modal && typeof modal.hidePopover === 'function') modal.hidePopover();
+  });
 })();
 </script>
