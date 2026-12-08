@@ -2,6 +2,7 @@
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.test import override_settings
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
@@ -144,3 +145,119 @@ class CartApiTests(APITestCase):
         self.add(self.product)
         response = self.client.post(SELECT_STORE_URL, {"store": "toko-tidak-ada", "selected": True}, format="json")
         self.assertEqual(response.status_code, 400)
+
+class CartApiDevFlagTests(APITestCase):
+    """Memastikan pembatasan seller bisa dimatikan dan dihidupkan lagi."""
+
+    def setUp(self):
+        self.seller = make_user("dev-seller", role="seller")
+        self.token = Token.objects.create(user=self.seller)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+
+    @override_settings(CART_RESTRICT_SELLERS=False)
+    def test_seller_allowed_when_restriction_disabled(self):
+        response = self.client.get(CART_URL)
+        self.assertEqual(response.status_code, 200)
+
+    @override_settings(CART_RESTRICT_SELLERS=True)
+    def test_seller_blocked_when_restriction_enabled(self):
+        response = self.client.get(CART_URL)
+        self.assertEqual(response.status_code, 403)
+
+class CartApiDevAutoLoginTests(APITestCase):
+    """DEV ONLY: akses cart tanpa token saat DEBUG=True dan CART_DEV_AUTO_USERNAME diisi."""
+
+    def setUp(self):
+        self.buyer = make_user("dev-auto-buyer")
+
+    @override_settings(DEBUG=True, CART_DEV_AUTO_USERNAME="dev-auto-buyer")
+    def test_request_without_token_uses_dev_user(self):
+        response = self.client.get(CART_URL)
+        self.assertEqual(response.status_code, 200)
+
+    @override_settings(DEBUG=False, CART_DEV_AUTO_USERNAME="dev-auto-buyer")
+    def test_request_without_token_rejected_when_debug_off(self):
+        response = self.client.get(CART_URL)
+        self.assertEqual(response.status_code, 401)
+
+    @override_settings(DEBUG=True, CART_DEV_AUTO_USERNAME="")
+    def test_request_without_token_rejected_when_username_empty(self):
+        response = self.client.get(CART_URL)
+        self.assertEqual(response.status_code, 401)
+
+
+CHECKOUT_URL = "/api/v1/cart/checkout/"
+
+def make_checkout_user(username):
+    user = get_user_model().objects.create_user(
+        username=username, password="test-password", first_name="Test", last_name="Buyer",
+    )
+    user.profile.role = "buyer"
+    user.profile.phone_number = "081234567890"
+    user.profile.city = "Depok"
+    user.profile.save()
+    return user
+
+
+class CartCheckoutApiTests(APITestCase):
+    def setUp(self):
+        self.buyer = make_checkout_user("checkout-buyer")
+        self.token = Token.objects.create(user=self.buyer)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+        self.product = make_product(name="Checkout item")
+        self.client.post(ITEMS_URL, {"product_id": str(self.product.pk), "days": 2}, format="json")
+        self.client.patch(f"{ITEMS_URL}{self.product.pk}/", {"selected": True}, format="json")
+        self.slug = self.client.get(CHECKOUT_URL).json()["checkout"]["stores"][0]["slug"]
+
+    def payload(self, payment="qris", shipping="pickup"):
+        return {"shipping": {self.slug: shipping}, "payment": payment}
+
+    def test_get_checkout_returns_selected_items_and_profile(self):
+        response = self.client.get(CHECKOUT_URL)
+        self.assertEqual(response.status_code, 200)
+        checkout = response.json()["checkout"]
+        self.assertEqual(checkout["selected_count"], 1)
+        self.assertTrue(checkout["profile_complete"])
+        self.assertEqual(checkout["shipping_options"], ["pickup", "delivery"])
+
+    def test_post_creates_pending_rental_and_clears_selected_items(self):
+        response = self.client.post(CHECKOUT_URL, self.payload(), format="json")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(len(response.json()["rentals"]), 1)
+        self.assertEqual(Rental.objects.filter(buyer=self.buyer, status=Rental.STATUS_PENDING).count(), 1)
+        self.assertFalse(CartItem.objects.filter(cart__user=self.buyer).exists())
+
+    def test_repeated_post_does_not_create_duplicate_rental(self):
+        self.client.post(CHECKOUT_URL, self.payload(), format="json")
+        response = self.client.post(CHECKOUT_URL, self.payload(), format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Rental.objects.filter(buyer=self.buyer).count(), 1)
+
+    def test_missing_shipping_returns_400(self):
+        response = self.client.post(CHECKOUT_URL, {"shipping": {}, "payment": "qris"}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Rental.objects.filter(buyer=self.buyer).count(), 0)
+
+    def test_invalid_payment_returns_400(self):
+        response = self.client.post(CHECKOUT_URL, self.payload(payment="cod"), format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Rental.objects.filter(buyer=self.buyer).count(), 0)
+
+    def test_incomplete_profile_blocks_checkout(self):
+        self.buyer.profile.city = ""
+        self.buyer.profile.save()
+        response = self.client.post(CHECKOUT_URL, self.payload(), format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("complete your profile", response.json()["errors"][0])
+        self.assertEqual(Rental.objects.filter(buyer=self.buyer).count(), 0)
+
+    def test_product_rented_by_someone_else_returns_409_and_keeps_cart(self):
+        Rental.objects.create(
+            buyer=make_user("other-holder"), product_uuid=self.product.pk,
+            product_name=self.product.name, image="", store_slug="s", store_name="S",
+            price_per_day=25000, days=1, total=25000,
+        )
+        response = self.client.post(CHECKOUT_URL, self.payload(), format="json")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(Rental.objects.filter(buyer=self.buyer).count(), 0)
+        self.assertTrue(CartItem.objects.filter(cart__user=self.buyer, product=self.product).exists())
