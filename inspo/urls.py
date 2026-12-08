@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import path, include
 from inspo.views import (
     feeds, detail, upload, user_detail, edit,
     bookmarks, bookmark_toggle, bookmark_categories,
@@ -21,4 +21,5 @@ urlpatterns = [
     path("my-posts/", my_posts, name="my_posts"),
     path("post/<int:pk>/quick-edit/", post_quick_edit, name="quick_edit"),
     path("post/<int:pk>/delete/", delete, name="delete"),
+    path("api/v1/inspo", include("inspo.api_urls")),
 ]
