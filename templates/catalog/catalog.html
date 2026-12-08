@@ -136,16 +136,16 @@
             });
         });
 
-        const PRODUCTS_ENDPOINT = "{% url 'catalog:get_products_json' %}";
-        const CREATE_PRODUCT_ENDPOINT = "{% url 'catalog:create_product_ajax' %}";
+        const PRODUCTS_ENDPOINT = "{% url 'api:product-list' %}";
+        const CREATE_PRODUCT_ENDPOINT = PRODUCTS_ENDPOINT;
         const IS_SELLER = "{% if user.is_authenticated and user.profile.is_seller %}true{% else %}false{% endif %}" === "true";
         const CSRF_TOKEN = "{{ csrf_token }}";
         const LOGIN_URL = "{% url 'authentication:login' %}";
         const DUMMY_ID = '00000000-0000-0000-0000-000000000000';
-        const EDIT_URL = "{% url 'catalog:edit_product_ajax' '00000000-0000-0000-0000-000000000000' %}";
-        const DELETE_URL = "{% url 'catalog:delete_product_ajax' '00000000-0000-0000-0000-000000000000' %}";
-        const WISHLIST_URL = "{% url 'catalog:toggle_wishlist' '00000000-0000-0000-0000-000000000000' %}";
-        const CART_URL = "{% url 'cart:add' %}";
+        const EDIT_URL = "{% url 'api:product-detail' '00000000-0000-0000-0000-000000000000' %}";
+        const DELETE_URL = EDIT_URL;
+        const WISHLIST_URL = "{% url 'api:product-wishlist' '00000000-0000-0000-0000-000000000000' %}";
+        const CART_URL = "{% url 'cart_api:cart-add' %}";
 
         let selectedCategories = JSON.parse(document.getElementById('selected-categories').textContent);
         const searchInput = document.getElementById('catalog-search-input');
@@ -212,8 +212,8 @@
         }
 
         function buildProductCardElement(item) {
-            const product = item.fields;
-            const id = item.pk;
+            const product = item;
+            const id = item.id;
             const card = document.createElement('div');
             card.className = 'card';
             card.dataset.productDetail = id;  
@@ -247,7 +247,7 @@
             card.innerHTML = `
                 ${wishlistHtml}
                 <div class="image">
-                    <img src="${escapeHtml(product.image)}" alt="${escapeHtml(product.name)}">
+                    <img src="${escapeHtml(product.image_src || product.image)}" alt="${escapeHtml(product.name)}">
                 </div>
                 <div class="product-card-contents">
                     <div class="product-details">
@@ -261,7 +261,7 @@
                                 <p class="product-description body_1">${escapeHtml(truncateWords(product.description, 15))}</p>
                             </div>
                             <div class="product-seller-size-rating"> 
-                                <p class="product-size body_1">Size: ${escapeHtml(product.size)}</p>
+                                <p class="product-size body_1">Size: ${escapeHtml(product.size_display || product.size)}</p>
                                 <div class="product-seller">
                                     <span class="store-icon">${shopIcon}</span>
                                     <span class="body_1">${escapeHtml(product.seller_display || product.seller || '-')}</span>
@@ -312,7 +312,7 @@
 
                 gridContainer.innerHTML = '';
                 products.forEach(item => {
-                    productsById.set(item.pk, item.fields);
+                    productsById.set(item.id, item);
                     gridContainer.appendChild(buildProductCardElement(item));
                 });
                 const editId = new URLSearchParams(location.search).get('edit'); if (editId && productsById.has(editId)) openUpdateProductModal(editId);
@@ -353,14 +353,29 @@
                     .filter(Boolean);
                 if (messages.length) return messages.join(' ');
             }
-            return result.error || result.message || `Terjadi kesalahan (status ${status}).`;
+            const fieldErrors = Object.entries(result)
+                .filter(([key]) => key !== 'detail')
+                .flatMap(([, errors]) => Array.isArray(errors) ? errors : [errors])
+                .filter(value => typeof value === 'string');
+            if (fieldErrors.length) return fieldErrors.join(' ');
+            return result.detail || result.error || result.message || `Terjadi kesalahan (status ${status}).`;
         }
 
-        async function postForm(form, url) {
+        function serializeProductForm(form) {
+            const data = new FormData(form);
+            const imageSource = data.get('image_source');
+            const upload = data.get('image_upload');
+            data.delete('image_upload');
+            if (imageSource) data.set('image_source', imageSource);
+            if (upload instanceof File && upload.size > 0) data.set('image_file', upload);
+            return data;
+        }
+
+        async function postForm(form, url, method = 'POST') {
             const response = await fetch(url, {
-                method: 'POST',
-                headers: { 'X-CSRFToken': CSRF_TOKEN },
-                body: new FormData(form),
+                method,
+                headers: { 'X-CSRFToken': CSRF_TOKEN, 'Accept': 'application/json' },
+                body: serializeProductForm(form),
             });
             const result = await response.json().catch(() => ({}));
             return { response, result };
@@ -399,14 +414,14 @@
                 if (el) el.value = product[key] ?? '';
             });
             const imageUrl = updateProductForm.elements.namedItem('image');
-            if (imageUrl) imageUrl.value = product.image_url ?? '';
+            if (imageUrl) imageUrl.value = product.image ?? '';
             const imageUpload = updateProductForm.elements.namedItem('image_upload');
             if (imageUpload) imageUpload.value = '';
             const uploadSource = updateProductForm.querySelector('input[name="image_source"][value="upload"]');
             const urlSource = updateProductForm.querySelector('input[name="image_source"][value="url"]');
             if (uploadSource && urlSource) {
-                uploadSource.checked = Boolean(product.image_is_upload);
-                urlSource.checked = !product.image_is_upload;
+                uploadSource.checked = Boolean(product.image_file);
+                urlSource.checked = !product.image_file;
                 updateImageInput(updateProductForm);
             }
             updateProductForm.action = EDIT_URL.replace(DUMMY_ID, id);
@@ -418,7 +433,7 @@
             const submitButton = updateProductForm.querySelector('button[type="submit"]');
             submitButton.disabled = true;
             try {
-                const { response, result } = await postForm(updateProductForm, updateProductForm.action);
+                const { response, result } = await postForm(updateProductForm, updateProductForm.action, 'PATCH');
                 if (response.ok) {
                     updateProductModal.hidePopover();
                     notify('Berhasil', 'Produk berhasil diperbarui!', 'success');
@@ -434,7 +449,7 @@
             }
         }
 
-        // DELETE: gunakan dialog konfirmasi, lalu kirim form ke endpoint AJAX.
+        // DELETE: gunakan dialog konfirmasi, lalu kirim request DRF.
         function openDeleteProductModal(id) {
             const product = productsById.get(id);
             if (!product || !deleteProductForm || !deleteProductModal) return;
@@ -448,7 +463,11 @@
             const submitButton = deleteProductForm.querySelector('button[type="submit"]');
             submitButton.disabled = true;
             try {
-                const { response, result } = await postForm(deleteProductForm, deleteProductForm.action);
+                const response = await fetch(deleteProductForm.action, {
+                    method: 'DELETE',
+                    headers: { 'X-CSRFToken': CSRF_TOKEN, 'Accept': 'application/json' },
+                });
+                const result = await response.json().catch(() => ({}));
                 if (response.ok) {
                     deleteProductModal.hidePopover();
                     notify('Berhasil', 'Produk berhasil dihapus.', 'success');
@@ -472,21 +491,15 @@
                 });
                 const result = await response.json().catch(() => ({}));
 
-                if (response.status === 401) {
+                if (response.status === 401 || (response.status === 403 && /authentication credentials were not provided/i.test(result.detail || ''))) {
                     window.location.href = LOGIN_URL;
                     return;
                 }
-                
                 if (response.ok) {
-                    // Cek jika Django redirect ke halaman login
-                    if (response.redirected && response.url.includes('/login')) {
-                         window.location.href = response.url; 
-                         return;
-                    }
                     notify('Berhasil', 'Status wishlist berhasil diperbarui!', 'success');
                     fetchProducts(); // Refresh products grid secara seamless
                 } else {
-                    notify('Gagal memperbarui wishlist', result.error || result.message || `Terjadi kesalahan (status ${response.status}).`, 'error');
+                    notify('Gagal memperbarui wishlist', result.detail || result.error || result.message || `Terjadi kesalahan (status ${response.status}).`, 'error');
                 }
             } catch (error) {
                 console.error(error);
@@ -509,7 +522,7 @@
                 
                 const result = await response.json().catch(() => ({}));
 
-                if (response.status === 401) {
+                if (response.status === 401 || (response.status === 403 && /authentication credentials were not provided/i.test(result.detail || ''))) {
                     notify('Gagal menambahkan produk', result.error || result.message || 'Harap login terlebih dahulu.', 'error');
                     window.setTimeout(() => { window.location.href = LOGIN_URL; }, 3200);
                     return;
@@ -524,7 +537,7 @@
                     if (product) product.is_in_cart = true;
                     notify('Berhasil', 'Produk berhasil ditambahkan ke keranjang.', 'success');
                 } else {
-                    notify('Gagal menambahkan produk', result.error || result.message || `Terjadi kesalahan (status ${response.status}).`, 'error');
+                    notify('Gagal menambahkan produk', result.detail || result.error || result.message || `Terjadi kesalahan (status ${response.status}).`, 'error');
                 }
             } catch (error) {
                 console.error(error);
