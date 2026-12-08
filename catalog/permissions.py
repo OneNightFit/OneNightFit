@@ -33,5 +33,5 @@ class IsProductSellerOrReadOnly(BasePermission):
 
 
 # Keep the previous import available to callers while the API uses the clearer
-# permission class name from the Tutorial 07 contract.
+# permission class name.
 IsSellerOrProductOwnerOrReadOnly = IsProductSellerOrReadOnly

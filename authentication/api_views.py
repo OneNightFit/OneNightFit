@@ -1,20 +1,24 @@
 import json
-from django.contrib.auth import authenticate, login as auth_login, logout as auth_logout, update_session_auth_hash
+from datetime import date, datetime
+from decimal import Decimal
+
+from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.models import User
+from django.forms.models import model_to_dict
 from django.http import JsonResponse
-from django.views.decorators.csrf import csrf_exempt
+from rest_framework import status
+from rest_framework.authtoken.models import Token
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
-from datetime import date,datetime
-from decimal import Decimal
-from django.forms.models import model_to_dict
+from rest_framework.response import Response
+
 from cart.reports import get_seller_report
 from .models import Profile
 from .serializers import ProfileSerializer
 
 
 def _parse_request_data(request):
-    """Mendukung payload JSON (application/json) maupun form-data dari pbp_django_auth."""
+    """Membaca payload JSON maupun form-data secara seragam."""
     if request.content_type and "application/json" in request.content_type:
         try:
             return json.loads(request.body)
@@ -22,15 +26,16 @@ def _parse_request_data(request):
             return {}
     return request.POST
 
+
 def _serialize_value(val):
     """Mengonversi tipe data Python/Django (Decimal, date, Model) agar aman di-JSON-kan."""
     if isinstance(val, Decimal):
         return float(val)
     if isinstance(val, (datetime, date)):
         return val.isoformat()
-    if hasattr(val, "url"):  # ImageField / FileField
+    if hasattr(val, "url"):
         return val.url if val else None
-    if hasattr(val, "pk"):  # ForeignKey object
+    if hasattr(val, "pk"):
         return {
             "id": val.pk,
             "name": getattr(val, "name", getattr(val, "title", str(val))),
@@ -41,53 +46,19 @@ def _serialize_value(val):
         return [_serialize_value(v) for v in val]
     return val
 
-@csrf_exempt
-@api_view(["POST"])
-@permission_classes([AllowAny])
-def api_login(request):
-    data = _parse_request_data(request)
-    username = data.get("username")
-    password = data.get("password")
 
-    user = authenticate(username=username, password=password)
-    if user is not None:
-        if user.is_active:
-            auth_login(request, user)
-            profile, _ = Profile.objects.get_or_create(user=user)
-            return JsonResponse(
-                {
-                    "status": True,
-                    "message": "Login berhasil!",
-                    "username": user.username,
-                    "role": profile.role,
-                    "profile": ProfileSerializer(profile).data,
-                },
-                status=200,
-            )
-        return JsonResponse(
-            {"status": False, "message": "Login gagal, akun dinonaktifkan."},
-            status=401,
-        )
-
-    return JsonResponse(
-        {"status": False, "message": "Login gagal, periksa kembali username atau kata sandi."},
-        status=401,
-    )
-
-
-@csrf_exempt
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def api_signup(request):
     data = _parse_request_data(request)
-    username = data.get("username", "").strip()
-    email = data.get("email", "").strip()
-    first_name = data.get("first_name", "").strip()
-    password = data.get("password")
-    password_confirm = data.get("password_confirm", password)
-    role = data.get("role", Profile.Role.BUYER)
-    shop_name = data.get("shop_name", "").strip()
-    shop_description = data.get("shop_description", "").strip()
+    username = (data.get("username") or "").strip()
+    password = data.get("password") or ""
+    email = (data.get("email") or "").strip()
+    first_name = (data.get("first_name") or "").strip()
+    last_name = (data.get("last_name") or "").strip()
+    role = (data.get("role") or Profile.ROLE_BUYER).strip().lower()
+    shop_name = (data.get("shop_name") or "").strip()
+    shop_description = (data.get("shop_description") or "").strip()
 
     if not username or not password:
         return JsonResponse(
@@ -95,92 +66,111 @@ def api_signup(request):
             status=400,
         )
 
-    if password != password_confirm:
-        return JsonResponse(
-            {"status": False, "message": "Konfirmasi password tidak cocok."},
-            status=400,
-        )
-
-    if role not in [Profile.Role.BUYER, Profile.Role.SELLER]:
-        return JsonResponse(
-            {"status": False, "message": "Role harus 'buyer' atau 'seller'."},
-            status=400,
-        )
-
-    if role == Profile.Role.SELLER and not shop_name:
-        return JsonResponse(
-            {"status": False, "message": "Nama toko wajib diisi untuk akun Seller."},
-            status=400,
-        )
-
-    if User.objects.filter(username=username).exists():
+    if User.objects.filter(username__iexact=username).exists():
         return JsonResponse(
             {"status": False, "message": "Username sudah digunakan."},
             status=400,
         )
 
-    # Membuat User akan otomatis memicu signal post_save -> create_profile
+    if role not in (Profile.ROLE_BUYER, Profile.ROLE_SELLER):
+        role = Profile.ROLE_BUYER
+
+    if role == Profile.ROLE_SELLER and not shop_name:
+        return JsonResponse(
+            {"status": False, "message": "Nama toko wajib diisi untuk akun Seller."},
+            status=400,
+        )
+
     user = User.objects.create_user(
         username=username,
+        password=password,
         email=email,
         first_name=first_name,
-        password=password,
+        last_name=last_name,
     )
 
-    profile = user.profile
+    profile, _ = Profile.objects.get_or_create(user=user)
     profile.role = role
-    if role == Profile.Role.SELLER:
+    if role == Profile.ROLE_SELLER:
         profile.shop_name = shop_name
         profile.shop_description = shop_description
     profile.save()
+
+    # Buat DRF Token untuk Flutter & login session jika diakses dari web
+    token, _ = Token.objects.get_or_create(user=user)
+    login(request, user)
 
     return JsonResponse(
         {
             "status": True,
             "message": "Akun berhasil dibuat!",
+            "token": token.key,
             "username": user.username,
-            "role": profile.role,
             "profile": ProfileSerializer(profile).data,
         },
         status=201,
     )
 
 
-@csrf_exempt
 @api_view(["POST"])
-def api_logout(request):
-    username = request.user.username if request.user.is_authenticated else ""
-    try:
-        auth_logout(request)
+@permission_classes([AllowAny])
+def api_login(request):
+    data = _parse_request_data(request)
+    username = (data.get("username") or "").strip()
+    password = data.get("password") or ""
+
+    user = authenticate(request, username=username, password=password)
+    if user is None:
         return JsonResponse(
-            {
-                "username": username,
-                "status": True,
-                "message": "Logout berhasil!",
-            },
-            status=200,
-        )
-    except Exception:
-        return JsonResponse(
-            {"status": False, "message": "Logout gagal."},
+            {"status": False, "message": "Username atau password salah."},
             status=401,
         )
 
+    if not user.is_active:
+        return JsonResponse(
+            {"status": False, "message": "Akun dinonaktifkan."},
+            status=403,
+        )
 
-@csrf_exempt
+    token, _ = Token.objects.get_or_create(user=user)
+    login(request, user)
+    profile, _ = Profile.objects.get_or_create(user=user)
+
+    return JsonResponse(
+        {
+            "status": True,
+            "message": "Login berhasil!",
+            "token": token.key,
+            "username": user.username,
+            "profile": ProfileSerializer(profile).data,
+        },
+        status=200,
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def api_logout(request):
+    # Hapus DRF token jika request datang menggunakan TokenAuthentication
+    if request.auth is not None:
+        request.auth.delete()
+    logout(request)
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 @api_view(["GET", "POST", "PATCH"])
 @permission_classes([IsAuthenticated])
 def api_profile(request):
-    """
-    GET: Ambil data profil & preferensi ukuran user yang sedang login.
-    POST / PATCH: Update profil, ukuran pakaian (clothing_size, height_cm, chest_cm, waist_cm),
-                  favorite_styles, atau info toko seller.
-    """
     profile, _ = Profile.objects.get_or_create(user=request.user)
 
     if request.method == "GET":
-        serializer = ProfileSerializer(profile)
-        return JsonResponse({"status": True, "profile": serializer.data}, status=200)
+        return JsonResponse(
+            {
+                "status": True,
+                "profile": ProfileSerializer(profile).data,
+            },
+            status=200,
+        )
 
     data = _parse_request_data(request)
     serializer = ProfileSerializer(profile, data=data, partial=True)
@@ -196,36 +186,58 @@ def api_profile(request):
         )
 
     return JsonResponse(
-        {"status": False, "message": "Validasi gagal.", "errors": serializer.errors},
+        {
+            "status": False,
+            "message": "Data tidak valid.",
+            "errors": serializer.errors,
+        },
         status=400,
     )
 
 
-@csrf_exempt
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def api_change_password(request):
     data = _parse_request_data(request)
-    old_password = data.get("old_password")
-    new_password = data.get("new_password")
-    confirm_password = data.get("confirm_password", new_password)
+    old_password = data.get("old_password") or ""
+    new_password1 = data.get("new_password1") or ""
+    new_password2 = data.get("new_password2") or ""
 
     if not request.user.check_password(old_password):
         return JsonResponse(
-            {"status": False, "message": "Password lama salah."},
+            {"status": False, "message": "Password lama tidak sesuai."},
             status=400,
         )
 
-    if not new_password or new_password != confirm_password:
+    if not new_password1 or new_password1 != new_password2:
         return JsonResponse(
-            {"status": False, "message": "Password baru tidak valid atau tidak cocok."},
+            {"status": False, "message": "Konfirmasi password baru tidak cocok."},
             status=400,
         )
 
-    request.user.set_password(new_password)
+    if old_password == new_password1:
+        return JsonResponse(
+            {"status": False, "message": "Masukkan password yang berbeda."},
+            status=400,
+        )
+
+    request.user.set_password(new_password1)
     request.user.save()
     update_session_auth_hash(request, request.user)
-    return JsonResponse({"status": True, "message": "Password berhasil diubah!"}, status=200)
+
+    # Regenerate token agar sesi lama tidak valid lagi
+    Token.objects.filter(user=request.user).delete()
+    new_token = Token.objects.create(user=request.user)
+
+    return JsonResponse(
+        {
+            "status": True,
+            "message": "Password berhasil diubah.",
+            "token": new_token.key,
+        },
+        status=200,
+    )
+
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
@@ -242,10 +254,8 @@ def api_rentals(request):
     rentals_data = []
     for rental in rentals_qs:
         item = model_to_dict(rental)
-        # Sertakan field auto_now_add seperti created_at jika tidak masuk model_to_dict
         if hasattr(rental, "created_at"):
             item["created_at"] = rental.created_at
-        # Sertakan detail produk terkait jika ada relasi ke outfit/product
         for rel_name in ("product", "outfit", "item"):
             if hasattr(rental, rel_name):
                 rel_obj = getattr(rental, rel_name)
