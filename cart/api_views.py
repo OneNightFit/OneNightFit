@@ -53,7 +53,9 @@ class CartItemListView(CartAPIView):
         data = serializer.validated_data
         return _apply(
             request,
-            lambda state: services.add_item(state, data["product_id"], data["days"]),
+            lambda state: services.add_item(
+                state, data["product_id"], data["days"], size=data.get("size")
+            ),
         )
 
 class CartItemDetailView(CartAPIView):

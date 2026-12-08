@@ -62,7 +62,7 @@ def _require_in_cart(state, pid):
         raise CartError("Product is not in your cart.")
     return item
 
-def add_item(state, product_id, days=1, selected=False):
+def add_item(state, product_id, days=1, selected=False, size=None):
     """Menambah produk dari katalog"""
     pid = parse_product_id(product_id)
     days = parse_days(days)
@@ -71,8 +71,16 @@ def add_item(state, product_id, days=1, selected=False):
         raise CartError("Product not found.")
     if not product["available"]:
         raise CartError("This product is currently unavailable.")
+    size = size or product["size"]
+    if size not in catalog.SIZES:
+        raise CartError("Invalid product size.")
     if _find(state, pid) is None:
-        state["items"].append({"id": pid, "days": days, "selected": bool(selected)})
+        state["items"].append({
+            "id": pid,
+            "days": days,
+            "selected": bool(selected),
+            "size": size,
+        })
     return state
 
 def remove_item(state, product_id):
@@ -138,7 +146,7 @@ def build_cart(state):
             "name": p["name"], 
             "image": p["image"], 
             "seller_id": p.get("seller_id"),
-            "size": p["size"],
+            "size": it.get("size") or p["size"],
             "available": p["available"], 
             "selected": selected, 
             "days": days,

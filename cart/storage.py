@@ -17,7 +17,12 @@ def load_state(user):
     cart = _get_cart(user)
     return {
         "items": [
-            {"id": r.product_id, "days": r.days, "selected": r.selected}
+            {
+                "id": r.product_id,
+                "days": r.days,
+                "selected": r.selected,
+                "size": r.size,
+            }
             for r in cart.items.filter(product__isnull=False)
         ]
     }
@@ -45,15 +50,21 @@ def save_state(user, state):
                 CartItem.objects.create(
                     cart = cart,
                     product_id = pid,
+                    size = item.get("size", ""),
                     days = item["days"],
                     selected = item["selected"]
                 )
             else: 
                 row = existing[pid]
-                if (row.days != item["days"] or row.selected != item["selected"]):
+                if (
+                    row.size != item.get("size", "")
+                    or row.days != item["days"]
+                    or row.selected != item["selected"]
+                ):
+                    row.size = item.get("size", "")
                     row.days = item["days"]
                     row.selected = item["selected"]
-                    row.save(update_fields = ["days", "selected"])
+                    row.save(update_fields = ["size", "days", "selected"])
 
 def record_rentals(user, summary):
     """Catat produk yang dipesan pada tanggal sewa saat ini."""
