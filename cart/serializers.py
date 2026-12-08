@@ -4,6 +4,7 @@ from . import services
 
 class AddItemSerializer(serializers.Serializer):
     product_id = serializers.UUIDField()
+    size = serializers.ChoiceField(choices=("S", "M", "L", "XL"), required=False)
     days = serializers.IntegerField(
         min_value=services.MIN_DAYS,
         max_value=services.MAX_DAYS,

@@ -28,6 +28,7 @@ class CartItem(models.Model):
     cart = models.ForeignKey(Cart, on_delete=models.CASCADE, related_name="items")
     post = models.ForeignKey("inspo.Post", on_delete=models.CASCADE, related_name="cart_items", null=True, blank=True)
     product = models.ForeignKey("catalog.Product", on_delete=models.CASCADE, related_name="cart_items", null=True, blank=True)
+    size = models.CharField(max_length=2, blank=True, default="")
     days = models.PositiveSmallIntegerField(default=1, validators=[MinValueValidator(1), MaxValueValidator(30)])
     selected = models.BooleanField(default=True)
     added_at = models.DateTimeField(auto_now_add=True)
