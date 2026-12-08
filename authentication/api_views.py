@@ -56,7 +56,7 @@ def api_signup(request):
     email = (data.get("email") or "").strip()
     first_name = (data.get("first_name") or "").strip()
     last_name = (data.get("last_name") or "").strip()
-    role = (data.get("role") or Profile.ROLE_BUYER).strip().lower()
+    role = (data.get("role") or Profile.Role.BUYER).strip().lower()
     shop_name = (data.get("shop_name") or "").strip()
     shop_description = (data.get("shop_description") or "").strip()
 
@@ -72,10 +72,10 @@ def api_signup(request):
             status=400,
         )
 
-    if role not in (Profile.ROLE_BUYER, Profile.ROLE_SELLER):
-        role = Profile.ROLE_BUYER
+    if role not in (Profile.Role.BUYER, Profile.Role.SELLER):
+        role = Profile.Role.BUYER
 
-    if role == Profile.ROLE_SELLER and not shop_name:
+    if role == Profile.Role.SELLER and not shop_name:
         return JsonResponse(
             {"status": False, "message": "Nama toko wajib diisi untuk akun Seller."},
             status=400,
@@ -91,7 +91,7 @@ def api_signup(request):
 
     profile, _ = Profile.objects.get_or_create(user=user)
     profile.role = role
-    if role == Profile.ROLE_SELLER:
+    if role == Profile.Role.SELLER:
         profile.shop_name = shop_name
         profile.shop_description = shop_description
     profile.save()
