@@ -24,9 +24,14 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('', landing_page, name='landing_page'),
     path('inspo/', include('inspo.urls')),
+    path('api/v1/inspo/', include('inspo.api_urls')),
     path('catalog/', include('catalog.urls')),
     path('', include('cart.urls')),
     path('', include('authentication.urls')),
+    path('api/v1/catalog/', include('catalog.api_urls')),
+    path('api/v1/auth/', include('authentication.api_urls')),
+    path('api-auth/', include('rest_framework.urls')),
+    path('api/v1/cart/', include('cart.api_urls')),
 ]
 
 urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

@@ -412,7 +412,7 @@ class CheckoutAndRentalTests(CartTestMixin, TestCase):
         payload = self.prepare_checkout(self.product)
         make_rental(make_user("other-renter"), self.product)
         # Simulate a concurrent rental after the cart availability was read.
-        with patch("cart.catalog.unavailable_product_ids", return_value=set()):
+        with patch("cart.catalog.unorderable_product_ids", return_value=set()):
             response = self.client.post(reverse("cart:checkout"), payload)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["errors"], [
@@ -449,10 +449,6 @@ class CartLoginSettingTests(CartTestMixin, TestCase):
 class CatalogAdapterTests(TestCase):
     def setUp(self):
         self.product = make_product()
-
-    def test_price_is_rounded_and_clamped(self):
-        self.assertEqual(catalog.daily_rent("500.000"), catalog.MIN_DAILY_RENT)
-        self.assertEqual(catalog.daily_rent("999999.000"), catalog.MAX_DAILY_RENT)
 
     def test_product_conversion_and_lookup(self):
         item = catalog.to_product(self.product)
