@@ -1,9 +1,13 @@
 from urllib.parse import urlparse
 
+from PIL import Image, UnidentifiedImageError
 from django.utils.html import strip_tags
 from rest_framework import serializers
 
 from catalog.models import Product
+
+MAX_IMAGE_FILE_SIZE = 5 * 1024 * 1024
+ALLOWED_IMAGE_FORMATS = {"JPEG", "PNG"}
 
 
 class ProductSerializer(serializers.ModelSerializer):
@@ -54,6 +58,24 @@ class ProductSerializer(serializers.ModelSerializer):
         # The catalog accepts URL images, while uploaded images use image_file.
         if value and urlparse(value).scheme not in {"http", "https"}:
             raise serializers.ValidationError("Image URL must use http or https.")
+        return value
+
+    def validate_image_file(self, value):
+        if not value:
+            return value
+        if value.size > MAX_IMAGE_FILE_SIZE:
+            raise serializers.ValidationError("Image maximum is 5 MB.")
+
+        try:
+            image = Image.open(value)
+            image.verify()
+            if image.format not in ALLOWED_IMAGE_FORMATS:
+                raise serializers.ValidationError("Upload a JPG or PNG image.")
+        except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+            raise serializers.ValidationError("Upload a valid JPG or PNG image.")
+        finally:
+            value.seek(0)
+
         return value
 
     def validate(self, attrs):
