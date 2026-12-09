@@ -15,11 +15,10 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
-from django.urls import path, include, re_path
-from OneNightFit.views import landing_page
 from django.conf import settings
-from django.conf.urls.static import static
+from django.urls import path, include, re_path
 from django.views.static import serve as serve_media
+from OneNightFit.views import landing_page
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -35,16 +34,11 @@ urlpatterns = [
     path('api/v1/cart/', include('cart.api_urls')),
 ]
 
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
-else:
-    # PWS runs the app through Gunicorn without a separate media server.
-    # Serve user uploads from the configured media directory so their URLs
-    # returned by the API work in the Flutter app as well as the website.
-    urlpatterns += [
-        re_path(
-            r"^media/(?P<path>.*)$",
-            serve_media,
-            {"document_root": settings.MEDIA_ROOT},
-        ),
-    ]
+urlpatterns += [
+    re_path(
+        r"^media/(?P<path>.*)$",
+        serve_media,
+        {"document_root": settings.MEDIA_ROOT},
+        name="uploaded-media",
+    ),
+]

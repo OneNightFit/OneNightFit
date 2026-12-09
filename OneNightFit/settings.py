@@ -85,8 +85,7 @@ STATICFILES_DIRS = [BASE_DIR / 'static']
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 WHITENOISE_USE_FINDERS = True
 MEDIA_URL = '/media/'
-# Keep uploaded files outside the database, and let PWS point this at a
-# persistent directory when one is configured for the application.
+# Uploaded files are stored on the server running Django (PWS in production).
 MEDIA_ROOT = Path(os.getenv("MEDIA_ROOT", str(BASE_DIR / "media"))).expanduser()
 # TODO: set LOGIN_URL to the login page URL once it exists (currently 404)
 # LOGIN_URL = "/login/"
