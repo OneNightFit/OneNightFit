@@ -45,13 +45,23 @@ def to_product(product, unavailable_ids=None):
     if unavailable_ids is None:
         unavailable_ids = unorderable_product_ids([product.pk])
     rng = random.Random(str(product.pk))
-    store = rng.choice(list(STORES))
+    seller = product.seller
+    shop_name = ""
+    if seller is not None:
+        shop_name = (getattr(getattr(seller, "profile", None), "shop_name", "") or "").strip()
+
+    if shop_name:
+        store = f"seller-{seller.pk}"
+        store_name = shop_name
+    else:
+        store = rng.choice(list(STORES))
+        store_name = STORES[store]
 
     return {
         "id": product.pk,
         "name": product.name,
         "store": store,
-        "store_name": STORES[store],
+        "store_name": store_name,
         "price": daily_rent(product.price),
         "size": product.size,
         "image": product.image or "",

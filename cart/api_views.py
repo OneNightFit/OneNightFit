@@ -4,6 +4,7 @@ Semua endpoint hanya bisa diakses buyer. Logika keranjang tetap berada di
 services.py, sedangkan penyimpanan ke database dilakukan lewat storage.py.
 """
 from django.db import IntegrityError, transaction
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication, TokenAuthentication
@@ -11,6 +12,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from catalog.models import Product
 from . import services, storage, catalog
 from .api_permissions import IsBuyer
 from .models import Cart, Rental
@@ -250,11 +252,21 @@ class RentalApproveView(APIView):
     def post(self, request, rental_id):
         if not _is_seller(request.user):
             return Response({"ok": False, "error": "Only sellers can approve rentals."}, status=status.HTTP_403_FORBIDDEN)
-        rental = get_object_or_404(Rental, pk=rental_id, seller=request.user)
+        rental = get_object_or_404(Rental, pk=rental_id)
+        # Rental lama mungkin belum memiliki seller_id. Dalam kasus tersebut,
+        # kepemilikan produk menjadi sumber kebenaran untuk seller yang boleh approve.
+        if rental.seller_id != request.user.pk:
+            owns_product = Product.objects.filter(
+                pk=rental.product_uuid,
+                seller=request.user,
+            ).exists()
+            if not owns_product:
+                raise Http404
+            rental.seller_id = request.user.pk
         if rental.status != Rental.STATUS_PENDING:
             return Response({"ok": False, "error": "Only pending rentals can be approved."}, status=status.HTTP_400_BAD_REQUEST)
         rental.status = Rental.STATUS_APPROVED
-        rental.save(update_fields=["status"])
+        rental.save(update_fields=["status", "seller"])
         return Response({"ok": True, "rental": _rental_payload(rental)})
 
 
