@@ -187,3 +187,4 @@ CART_RESTRICT_SELLERS = os.environ.get('CART_RESTRICT_SELLERS', '1') != '0'
 # DEV ONLY: user yang dipakai Cart API saat DEBUG=True dan request tanpa token.
 # Kosongkan atau hapus sebelum deploy.
 CART_DEV_AUTO_USERNAME = os.environ.get('CART_DEV_AUTO_USERNAME', '')
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
