@@ -38,7 +38,7 @@ def _recommendations(state):
             "price_display": services.format_rupiah(p["price"]) + "/Day",
             "rating": p["rating"],
         }
-        for p in catalog.recommended_products(exclude_ids=cart_ids, limit=4)
+        for p in catalog.recommended_products(exclude_ids=cart_ids, limit=8)
     ]
 
 def _apply(request, change):
