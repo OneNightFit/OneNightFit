@@ -15,7 +15,7 @@ from rest_framework.response import Response
 from cart.reports import get_seller_report
 from .models import Profile
 from .serializers import ProfileSerializer
-
+from rest_framework.authtoken.models import Token
 
 def _parse_request_data(request):
     """Membaca payload JSON maupun form-data secara seragam."""
@@ -140,6 +140,7 @@ def api_login(request):
         {
             "status": True,
             "message": "Login berhasil!",
+            "token": token.key,
             "token": token.key,
             "username": user.username,
             "profile": ProfileSerializer(profile).data,
