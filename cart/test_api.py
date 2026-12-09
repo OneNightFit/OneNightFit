@@ -334,3 +334,59 @@ class RentalActionApiTests(APITestCase):
         self.auth(self.other_seller)
         response = self.client.post(self.return_url(self.rental))
         self.assertEqual(response.status_code, 403)
+
+
+
+class RentalReadApiTests(APITestCase):
+    """Riwayat rental dan laporan seller, sesuai role yang login."""
+
+    def setUp(self):
+        self.seller = make_user("read-seller", role="seller")
+        self.buyer = make_user("read-buyer")
+        self.other_seller = make_user("read-other", role="seller")
+        self.product = make_product(name="Read item", seller=self.seller)
+        self.rental = Rental.objects.create(
+            buyer=self.buyer, seller=self.seller, product_uuid=self.product.pk,
+            product_name=self.product.name, image="https://example.test/read.jpg", store_slug="s", store_name="S",
+            price_per_day=25000, days=1, total=25000,
+        )
+
+    def auth(self, user):
+        token, _ = Token.objects.get_or_create(user=user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+
+    def test_buyer_sees_own_rentals(self):
+        self.auth(self.buyer)
+        body = self.client.get("/api/v1/cart/rentals/").json()
+        self.assertEqual(body["role"], "buyer")
+        self.assertEqual([r["id"] for r in body["rentals"]], [self.rental.pk])
+        self.assertNotIn("renter_name", body["rentals"][0])
+
+    def test_seller_sees_rentals_of_own_products_with_renter_name(self):
+        self.auth(self.seller)
+        body = self.client.get("/api/v1/cart/rentals/").json()
+        self.assertEqual(body["role"], "seller")
+        self.assertEqual([r["id"] for r in body["rentals"]], [self.rental.pk])
+        self.assertEqual(body["rentals"][0]["renter_name"], self.buyer.username)
+
+    def test_other_seller_sees_no_rentals_of_another_seller(self):
+        self.auth(self.other_seller)
+        body = self.client.get("/api/v1/cart/rentals/").json()
+        self.assertEqual(body["rentals"], [])
+
+    def test_report_is_forbidden_for_buyer(self):
+        self.auth(self.buyer)
+        self.assertEqual(self.client.get("/api/v1/cart/rentals/report/").status_code, 403)
+
+    def test_report_earnings_count_only_after_approval(self):
+        self.auth(self.seller)
+        pending = self.client.get("/api/v1/cart/rentals/report/").json()["report"]
+        self.assertEqual(pending["total_earnings"], 0)
+        self.assertEqual(pending["total_rentals"], 0)
+
+        self.rental.status = Rental.STATUS_APPROVED
+        self.rental.save(update_fields=["status"])
+        approved = self.client.get("/api/v1/cart/rentals/report/").json()["report"]
+        self.assertEqual(approved["total_earnings"], 25000)
+        self.assertEqual(approved["total_rentals"], 1)
+        self.assertEqual(approved["active_rentals"], 1)
