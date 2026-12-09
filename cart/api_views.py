@@ -14,6 +14,7 @@ from rest_framework.views import APIView
 from . import services, storage, catalog
 from .api_permissions import IsBuyer
 from .models import Cart, Rental
+from .reports import get_seller_report
 from .serializers import (
     AddItemSerializer,
     CheckoutSerializer,
@@ -272,3 +273,82 @@ class RentalReturnView(APIView):
         rental.status = Rental.STATUS_RETURNED
         rental.save(update_fields=["status"])
         return Response({"ok": True, "rental": _rental_payload(rental)})
+
+
+
+def _rental_list_payload(rental, for_seller):
+    item = {
+        "id": rental.pk,
+        "status": rental.status,
+        "product_name": rental.product_name,
+        "image": rental.image,
+        "store_name": rental.store_name,
+        "days": rental.days,
+        "total": rental.total,
+        "total_display": services.format_rupiah(rental.total),
+        "rental_date": str(rental.rental_date),
+    }
+    if for_seller:
+        buyer = rental.buyer
+        item["renter_name"] = buyer.get_full_name().strip() or buyer.username
+    return item
+
+
+def _report_payload(report):
+    return {
+        "products_listed": report.products_listed,
+        "active_rentals": report.active_rentals,
+        "total_rentals": report.total_rentals,
+        "total_earnings": report.total_earnings,
+        "total_earnings_display": report.total_earnings_display,
+        "monthly_bars": [
+            {"label": b.label, "amount": b.amount, "amount_display": b.amount_display, "percent": b.percent}
+            for b in report.monthly_bars
+        ],
+        "top_items": [{"name": t.name, "rentals": t.rentals} for t in report.top_items],
+        "recent_rentals": [
+            {
+                "id": r.id,
+                "item": r.item,
+                "renter": r.renter,
+                "date": str(r.date),
+                "status": r.status,
+                "amount": r.amount,
+                "amount_display": r.amount_display,
+            }
+            for r in report.recent_rentals
+        ],
+    }
+
+
+class RentalListView(APIView):
+    """GET: riwayat rental sesuai role. Buyer melihat pesanannya, seller melihat rental produknya."""
+
+    authentication_classes = [TokenAuthentication, SessionAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        for_seller = _is_seller(request.user)
+        if for_seller:
+            queryset = Rental.objects.filter(seller=request.user)
+        else:
+            queryset = Rental.objects.filter(buyer=request.user)
+        rentals = queryset.select_related("buyer").order_by("-created_at", "-id")
+        return Response({
+            "ok": True,
+            "role": "seller" if for_seller else "buyer",
+            "rentals": [_rental_list_payload(r, for_seller) for r in rentals],
+        })
+
+
+class SellerReportView(APIView):
+    """GET: ringkasan toko untuk seller: earnings, jumlah rental, grafik bulanan, dan item terlaris."""
+
+    authentication_classes = [TokenAuthentication, SessionAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if not _is_seller(request.user):
+            return Response({"ok": False, "error": "Only sellers can view the shop report."}, status=status.HTTP_403_FORBIDDEN)
+        report = get_seller_report(request.user)
+        return Response({"ok": True, "report": _report_payload(report)})
