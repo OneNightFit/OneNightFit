@@ -5,7 +5,7 @@ import random
 from catalog.models import Product
 from .models import Rental, local_rental_date
 
-# Nama toko dummy karena API tidak menyediakan data toko
+# Fallback untuk produk legacy yang belum memiliki seller.
 STORES = {
     "pebepuy67": "Pebepuy67",
     "safitrisda": "SafitriSDA",
@@ -46,13 +46,9 @@ def to_product(product, unavailable_ids=None):
         unavailable_ids = unorderable_product_ids([product.pk])
     rng = random.Random(str(product.pk))
     seller = product.seller
-    shop_name = ""
     if seller is not None:
-        shop_name = (getattr(getattr(seller, "profile", None), "shop_name", "") or "").strip()
-
-    if shop_name:
         store = f"seller-{seller.pk}"
-        store_name = shop_name
+        store_name = product.seller_display
     else:
         store = rng.choice(list(STORES))
         store_name = STORES[store]

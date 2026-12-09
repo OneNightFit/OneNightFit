@@ -230,12 +230,31 @@ def _is_seller(user):
     return bool(getattr(getattr(user, "profile", None), "is_seller", False))
 
 
+def _rental_store_name(rental):
+    """Ambil nama toko terbaru, bukan snapshot nama saat checkout lama."""
+    seller = getattr(rental, "seller", None)
+    shop_name = (getattr(getattr(seller, "profile", None), "shop_name", "") or "").strip()
+    if shop_name:
+        return shop_name
+    if seller is not None:
+        return seller.get_full_name().strip() or seller.get_username()
+
+    product = Product.objects.filter(pk=rental.product_uuid).select_related("seller__profile").first()
+    product_seller = getattr(product, "seller", None)
+    shop_name = (getattr(getattr(product_seller, "profile", None), "shop_name", "") or "").strip()
+    if shop_name:
+        return shop_name
+    if product_seller is not None:
+        return product_seller.get_full_name().strip() or product_seller.get_username()
+    return rental.store_name
+
+
 def _rental_payload(rental):
     return {
         "id": rental.pk,
         "status": rental.status,
         "product_name": rental.product_name,
-        "store_name": rental.store_name,
+        "store_name": _rental_store_name(rental),
         "days": rental.days,
         "total": rental.total,
         "total_display": services.format_rupiah(rental.total),
@@ -294,7 +313,7 @@ def _rental_list_payload(rental, for_seller):
         "status": rental.status,
         "product_name": rental.product_name,
         "image": rental.image,
-        "store_name": rental.store_name,
+        "store_name": _rental_store_name(rental),
         "days": rental.days,
         "total": rental.total,
         "total_display": services.format_rupiah(rental.total),
