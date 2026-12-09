@@ -111,6 +111,7 @@ if PRODUCTION:
             }
         }
     }
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 else:
     DATABASES = {
         'default': {
@@ -178,4 +179,3 @@ if PRODUCTION:
         for origin in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",")
         if origin.strip()
     ]
-SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
