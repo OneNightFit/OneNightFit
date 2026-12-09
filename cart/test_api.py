@@ -428,3 +428,21 @@ class CatalogVisibilityTests(APITestCase):
         self.make_rental(Rental.STATUS_RETURNED)
         self.assertNotIn(self.product.pk, catalog.unavailable_product_ids())
         self.assertTrue(catalog.get_product(self.product.pk)["available"])
+
+
+
+class CartDefaultSelectionTests(APITestCase):
+    """Cart awal kosong dan item baru belum terpilih."""
+
+    def setUp(self):
+        self.buyer = make_user("default-buyer")
+        self.token = Token.objects.create(user=self.buyer)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+
+    def test_new_cart_is_empty(self):
+        self.assertEqual(self.client.get(CART_URL).json()["cart"]["item_count"], 0)
+
+    def test_new_item_is_not_selected_by_default(self):
+        product = make_product(name="Default item")
+        response = self.client.post(ITEMS_URL, {"product_id": str(product.pk), "days": 1}, format="json")
+        self.assertEqual(response.json()["cart"]["selected_count"], 0)
