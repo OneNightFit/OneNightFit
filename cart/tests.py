@@ -434,8 +434,6 @@ class CheckoutAndRentalTests(CartTestMixin, TestCase):
         rental.refresh_from_db()
         self.assertEqual(rental.status, Rental.STATUS_RETURNED)
 
-
-@override_settings(CART_REQUIRE_LOGIN=True)
 class CartLoginSettingTests(CartTestMixin, TestCase):
     def test_ajax_cart_change_requires_login(self):
         product = make_product()
