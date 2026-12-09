@@ -251,3 +251,86 @@ class CartRecommendationTests(APITestCase):
     def test_recommendations_included_after_cart_action(self):
         response = self.client.patch(f"{ITEMS_URL}{self.in_cart.pk}/", {"days": 2}, format="json")
         self.assertIn("recommendations", response.json()["cart"])
+
+
+
+class RentalActionApiTests(APITestCase):
+    """Approve dan return rental lewat API, sesuai role yang login."""
+
+    def setUp(self):
+        self.seller = make_user("act-seller", role="seller")
+        self.buyer = make_user("act-buyer")
+        self.other_seller = make_user("act-other", role="seller")
+        self.product = make_product(name="Rental item", seller=self.seller)
+        self.rental = self.make_rental(Rental.STATUS_PENDING)
+
+    def make_rental(self, status_value):
+        return Rental.objects.create(
+            buyer=self.buyer, seller=self.seller, product_uuid=self.product.pk,
+            product_name=self.product.name, image="", store_slug="s", store_name="S",
+            price_per_day=25000, days=1, total=25000, status=status_value,
+        )
+
+    def auth(self, user):
+        token, _ = Token.objects.get_or_create(user=user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+
+    def approve_url(self, rental):
+        return f"/api/v1/cart/rentals/{rental.pk}/approve/"
+
+    def return_url(self, rental):
+        return f"/api/v1/cart/rentals/{rental.pk}/return/"
+
+    def test_seller_approves_pending_rental(self):
+        self.auth(self.seller)
+        response = self.client.post(self.approve_url(self.rental))
+        self.assertEqual(response.status_code, 200)
+        self.rental.refresh_from_db()
+        self.assertEqual(self.rental.status, Rental.STATUS_APPROVED)
+
+    def test_buyer_cannot_approve(self):
+        self.auth(self.buyer)
+        response = self.client.post(self.approve_url(self.rental))
+        self.assertEqual(response.status_code, 403)
+
+    def test_other_seller_cannot_approve_rental_of_another_seller(self):
+        self.auth(self.other_seller)
+        response = self.client.post(self.approve_url(self.rental))
+        self.assertEqual(response.status_code, 404)
+
+    def test_approving_non_pending_rental_returns_400(self):
+        self.rental.status = Rental.STATUS_APPROVED
+        self.rental.save(update_fields=["status"])
+        self.auth(self.seller)
+        response = self.client.post(self.approve_url(self.rental))
+        self.assertEqual(response.status_code, 400)
+
+    def test_buyer_returns_approved_rental(self):
+        self.rental.status = Rental.STATUS_APPROVED
+        self.rental.save(update_fields=["status"])
+        self.auth(self.buyer)
+        response = self.client.post(self.return_url(self.rental))
+        self.assertEqual(response.status_code, 200)
+        self.rental.refresh_from_db()
+        self.assertEqual(self.rental.status, Rental.STATUS_RETURNED)
+
+    def test_seller_returns_approved_rental(self):
+        self.rental.status = Rental.STATUS_APPROVED
+        self.rental.save(update_fields=["status"])
+        self.auth(self.seller)
+        response = self.client.post(self.return_url(self.rental))
+        self.assertEqual(response.status_code, 200)
+        self.rental.refresh_from_db()
+        self.assertEqual(self.rental.status, Rental.STATUS_RETURNED)
+
+    def test_returning_pending_rental_returns_400(self):
+        self.auth(self.buyer)
+        response = self.client.post(self.return_url(self.rental))
+        self.assertEqual(response.status_code, 400)
+
+    def test_outsider_cannot_return_rental(self):
+        self.rental.status = Rental.STATUS_APPROVED
+        self.rental.save(update_fields=["status"])
+        self.auth(self.other_seller)
+        response = self.client.post(self.return_url(self.rental))
+        self.assertEqual(response.status_code, 403)
