@@ -20,6 +20,7 @@ from OneNightFit.views import landing_page
 from django.conf import settings
 from django.views.static import serve
 from django.conf.urls.static import static
+from django.views.static import serve as serve_media
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -39,3 +40,14 @@ urlpatterns = [
 
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+else:
+    # PWS runs the app through Gunicorn without a separate media server.
+    # Serve user uploads from the configured media directory so their URLs
+    # returned by the API work in the Flutter app as well as the website.
+    urlpatterns += [
+        re_path(
+            r"^media/(?P<path>.*)$",
+            serve_media,
+            {"document_root": settings.MEDIA_ROOT},
+        ),
+    ]

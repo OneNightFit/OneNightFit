@@ -2,7 +2,13 @@ from django.db.models import Avg, Count, Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication, TokenAuthentication
-from rest_framework.decorators import api_view, authentication_classes, permission_classes
+from rest_framework.decorators import (
+    api_view,
+    authentication_classes,
+    parser_classes,
+    permission_classes,
+)
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -28,6 +34,7 @@ def product_queryset(user=None):
 
 
 @api_view(["GET", "HEAD", "POST"])
+@parser_classes([JSONParser, FormParser, MultiPartParser])
 @authentication_classes([TokenAuthentication, SessionAuthentication])
 @permission_classes([IsProductSellerOrReadOnly])
 def product_list(request):
@@ -61,6 +68,7 @@ def product_list(request):
 
 
 @api_view(["GET", "HEAD", "PUT", "PATCH", "DELETE"])
+@parser_classes([JSONParser, FormParser, MultiPartParser])
 @authentication_classes([TokenAuthentication, SessionAuthentication])
 @permission_classes([IsProductSellerOrReadOnly])
 def product_detail(request, product_id):

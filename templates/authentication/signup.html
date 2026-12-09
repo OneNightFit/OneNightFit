@@ -40,6 +40,7 @@
           </div>
 
           {% include "authentication/_field.html" with field=form.full_name %}
+          {% include "authentication/_field.html" with field=form.username %}
           <div id="shop-name-field" {% if form.role.value != "seller" %}hidden{% endif %}>
             {% include "authentication/_field.html" with field=form.shop_name %}
           </div>
