@@ -47,7 +47,6 @@ def get_or_create_sellers():
         sellers.append(user)
     return sellers
 
-
 class Command(BaseCommand):
     help = "Impor produk dari Fake Store API ke database Katalog"
 

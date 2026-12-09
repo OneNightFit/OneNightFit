@@ -1,4 +1,5 @@
 import json
+from dataclasses import fields, is_dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -15,7 +16,7 @@ from rest_framework.response import Response
 from cart.reports import get_seller_report
 from .models import Profile
 from .serializers import ProfileSerializer
-
+from rest_framework.authtoken.models import Token
 
 def _parse_request_data(request):
     """Membaca payload JSON maupun form-data secara seragam."""
@@ -28,11 +29,26 @@ def _parse_request_data(request):
 
 
 def _serialize_value(val):
-    """Mengonversi tipe data Python/Django (Decimal, date, Model) agar aman di-JSON-kan."""
+    """Mengonversi tipe data Python/Django agar aman di-JSON-kan."""
     if isinstance(val, Decimal):
         return float(val)
     if isinstance(val, (datetime, date)):
         return val.isoformat()
+    if is_dataclass(val) and not isinstance(val, type):
+        serialized = {
+            item.name: _serialize_value(getattr(val, item.name))
+            for item in fields(val)
+        }
+        for name in (
+            "amount_display",
+            "status_slug",
+            "total_earnings_display",
+            "monthly_bars",
+            "has_data",
+        ):
+            if isinstance(getattr(type(val), name, None), property):
+                serialized[name] = _serialize_value(getattr(val, name))
+        return serialized
     if hasattr(val, "url"):
         return val.url if val else None
     if hasattr(val, "pk"):
@@ -140,6 +156,7 @@ def api_login(request):
         {
             "status": True,
             "message": "Login berhasil!",
+            "token": token.key,
             "token": token.key,
             "username": user.username,
             "profile": ProfileSerializer(profile).data,
