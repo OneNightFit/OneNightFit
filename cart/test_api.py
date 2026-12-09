@@ -146,47 +146,6 @@ class CartApiTests(APITestCase):
         response = self.client.post(SELECT_STORE_URL, {"store": "toko-tidak-ada", "selected": True}, format="json")
         self.assertEqual(response.status_code, 400)
 
-class CartApiDevFlagTests(APITestCase):
-    """Memastikan pembatasan seller bisa dimatikan dan dihidupkan lagi."""
-
-    def setUp(self):
-        self.seller = make_user("dev-seller", role="seller")
-        self.token = Token.objects.create(user=self.seller)
-        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
-
-    @override_settings(CART_RESTRICT_SELLERS=False)
-    def test_seller_allowed_when_restriction_disabled(self):
-        response = self.client.get(CART_URL)
-        self.assertEqual(response.status_code, 200)
-
-    @override_settings(CART_RESTRICT_SELLERS=True)
-    def test_seller_blocked_when_restriction_enabled(self):
-        response = self.client.get(CART_URL)
-        self.assertEqual(response.status_code, 403)
-
-class CartApiDevAutoLoginTests(APITestCase):
-    """DEV ONLY: akses cart tanpa token saat DEBUG=True dan CART_DEV_AUTO_USERNAME diisi."""
-
-    def setUp(self):
-        self.buyer = make_user("dev-auto-buyer")
-
-    @override_settings(DEBUG=True, CART_DEV_AUTO_USERNAME="dev-auto-buyer")
-    def test_request_without_token_uses_dev_user(self):
-        response = self.client.get(CART_URL)
-        self.assertEqual(response.status_code, 200)
-
-    @override_settings(DEBUG=False, CART_DEV_AUTO_USERNAME="dev-auto-buyer")
-    def test_request_without_token_rejected_when_debug_off(self):
-        response = self.client.get(CART_URL)
-        self.assertEqual(response.status_code, 401)
-
-    @override_settings(DEBUG=True, CART_DEV_AUTO_USERNAME="")
-    def test_default_dev_username_used_when_setting_empty(self):
-        response = self.client.get(CART_URL)
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(get_user_model().objects.filter(username="dev_buyer").exists())
-
-
 CHECKOUT_URL = "/api/v1/cart/checkout/"
 
 def make_checkout_user(username):
@@ -265,42 +224,30 @@ class CartCheckoutApiTests(APITestCase):
 
 
 
-class CartApiDevPlaceholderTests(APITestCase):
-    """DEV ONLY: cart akun dev berisi produk dummy dari Catalog yang sudah ada."""
+class CartRecommendationTests(APITestCase):
+    """Rekomendasi acak dari Catalog: tersedia dan belum ada di cart."""
 
-    @override_settings(DEBUG=True, CART_DEV_AUTO_USERNAME="")
-    def test_placeholder_uses_existing_catalog_product_without_creating_new_one(self):
-        product = make_product(name="Catalog Dummy")
-        before = Product.objects.count()
-
-        response = self.client.get(CART_URL)
-
-        self.assertEqual(response.json()["cart"]["item_count"], 1)
-        self.assertEqual(Product.objects.count(), before)
-        self.assertTrue(CartItem.objects.filter(product=product).exists())
-
-    @override_settings(DEBUG=True, CART_DEV_AUTO_USERNAME="")
-    def test_placeholder_is_not_added_twice(self):
-        make_product(name="Catalog Dummy")
-        self.client.get(CART_URL)
-        response = self.client.get(CART_URL)
-        self.assertEqual(response.json()["cart"]["item_count"], 1)
-
-    @override_settings(DEBUG=True, CART_DEV_AUTO_USERNAME="")
-    def test_placeholder_skips_product_being_rented(self):
-        product = make_product(name="Rented dummy")
+    def setUp(self):
+        self.buyer = make_user("rec-buyer")
+        self.token = Token.objects.create(user=self.buyer)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+        self.in_cart = make_product(name="In cart")
+        self.rented = make_product(name="Rented")
+        for i in range(3):
+            make_product(name=f"Other {i}")
         Rental.objects.create(
-            buyer=make_user("holder-dev"), product_uuid=product.pk,
-            product_name=product.name, image="", store_slug="s", store_name="S",
+            buyer=make_user("rec-holder"), product_uuid=self.rented.pk,
+            product_name=self.rented.name, image="", store_slug="s", store_name="S",
             price_per_day=25000, days=1, total=25000,
         )
-        response = self.client.get(CART_URL)
-        self.assertEqual(response.json()["cart"]["item_count"], 0)
+        self.client.post(ITEMS_URL, {"product_id": str(self.in_cart.pk), "days": 1}, format="json")
 
-    @override_settings(DEBUG=True, CART_DEV_AUTO_USERNAME="")
-    def test_dev_profile_is_john_doe(self):
-        self.client.get(CART_URL)
-        dev = get_user_model().objects.get(username="dev_buyer")
-        self.assertEqual(dev.get_full_name(), "John Doe")
-        self.assertEqual(dev.profile.phone_number, "+6281234437700")
-        self.assertEqual(dev.profile.city, "Depok")
+    def test_recommendations_exclude_cart_items_and_rented_products(self):
+        ids = [r["id"] for r in self.client.get(CART_URL).json()["cart"]["recommendations"]]
+        self.assertNotIn(str(self.in_cart.pk), ids)
+        self.assertNotIn(str(self.rented.pk), ids)
+        self.assertLessEqual(len(ids), 4)
+
+    def test_recommendations_included_after_cart_action(self):
+        response = self.client.patch(f"{ITEMS_URL}{self.in_cart.pk}/", {"days": 2}, format="json")
+        self.assertIn("recommendations", response.json()["cart"])

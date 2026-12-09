@@ -16,13 +16,9 @@ STORES = {
 SIZES = ["S", "M", "L", "XL"]
 LOCATIONS = ["Kutek", "Depok", "Jakarta", "Kukel", "Barel"]
 
-# Harga minimum Rp5.000 dan maksimum Rp150.000
-MIN_DAILY_RENT = 5000
-MAX_DAILY_RENT = 150000
-
 def daily_rent(price):
-    rent = int(round(float(price), -3))
-    return min(MAX_DAILY_RENT, max(MIN_DAILY_RENT, rent))
+    """Harga sewa harian mengikuti harga di Catalog apa adanya, dibulatkan ke rupiah utuh."""
+    return int(round(float(price)))
 
 def unavailable_product_ids(product_ids=None):
     rentals = Rental.objects.filter(status__in=(Rental.STATUS_PENDING, Rental.STATUS_APPROVED))

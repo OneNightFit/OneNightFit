@@ -450,10 +450,6 @@ class CatalogAdapterTests(TestCase):
     def setUp(self):
         self.product = make_product()
 
-    def test_price_is_rounded_and_clamped(self):
-        self.assertEqual(catalog.daily_rent("500.000"), catalog.MIN_DAILY_RENT)
-        self.assertEqual(catalog.daily_rent("999999.000"), catalog.MAX_DAILY_RENT)
-
     def test_product_conversion_and_lookup(self):
         item = catalog.to_product(self.product)
         self.assertEqual(item["id"], self.product.pk)
