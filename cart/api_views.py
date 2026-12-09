@@ -170,7 +170,7 @@ class CartCheckoutView(CartAPIView):
 
                 # Jika ada item terpilih yang sedang disewa orang lain, tolak dengan 409
                 selected_ids = [item["id"] for item in state["items"] if item["selected"]]
-                if selected_ids and catalog.unavailable_product_ids(selected_ids):
+                if selected_ids and catalog.unorderable_product_ids(selected_ids):
                     return Response(
                         {"ok": False, "errors": ["A product in this cart was just rented by someone else. Please review your cart."]},
                         status=status.HTTP_409_CONFLICT,
