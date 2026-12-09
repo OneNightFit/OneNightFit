@@ -102,7 +102,7 @@ def set_selected(state, product_id, selected):
     if selected:
         product = catalog.get_product(pid)
         if product is None or not product["available"]:
-            raise CartError("Produk ini sedang tidak tersedia.")
+            raise CartError("This product is currently unavailable.")
     item["selected"] = selected
     return state
 
