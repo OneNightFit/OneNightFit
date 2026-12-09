@@ -1,8 +1,7 @@
 from django import forms
-from django.contrib.auth import password_validation
+from django.contrib.auth import authenticate, password_validation
 from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.models import User
-
 from .models import Profile
 
 
@@ -11,14 +10,20 @@ class SignUpForm(forms.Form):
         choices=Profile.Role.choices, initial=Profile.Role.BUYER, widget=forms.RadioSelect
     )
     full_name = forms.CharField(label="Full name", max_length=100)
+    username = forms.CharField(label="Username", max_length=150)
     shop_name = forms.CharField(label="Shop name", max_length=100, required=False)
     email = forms.EmailField(label="Email", max_length=150)
     password = forms.CharField(label="Password", widget=forms.PasswordInput)
 
+    def clean_username(self):
+        username = self.cleaned_data["username"].strip()
+        if User.objects.filter(username__iexact=username).exists():
+            raise forms.ValidationError("This username is already taken.")
+        return username
+
     def clean_email(self):
-        email = self.cleaned_data["email"].lower()
-        if User.objects.filter(username__iexact=email).exists() or \
-           User.objects.filter(email__iexact=email).exists():
+        email = self.cleaned_data["email"].strip().lower()
+        if User.objects.filter(email__iexact=email).exists():
             raise forms.ValidationError("This email is already registered. Try logging in instead.")
         return email
 
@@ -37,12 +42,12 @@ class SignUpForm(forms.Form):
     def save(self):
         data = self.cleaned_data
         user = User.objects.create_user(
-            username=data["email"],
+            username=data["username"],
             email=data["email"],
             password=data["password"],
             first_name=data["full_name"].strip(),
         )
-        profile = user.profile 
+        profile = user.profile
         profile.role = data["role"]
         if profile.is_seller:
             profile.shop_name = data["shop_name"].strip()
@@ -60,7 +65,23 @@ class LoginForm(AuthenticationForm):
     }
 
     def clean_username(self):
-        return self.cleaned_data["username"].lower()
+        return self.cleaned_data["username"].strip().lower()
+
+    def clean(self):
+        email = self.cleaned_data.get("username")
+        password = self.cleaned_data.get("password")
+
+        if email is not None and password:
+            user_obj = User.objects.filter(email__iexact=email).first()
+            actual_username = user_obj.username if user_obj else email
+            self.user_cache = authenticate(
+                self.request, username=actual_username, password=password
+            )
+            if self.user_cache is None:
+                raise self.get_invalid_login_error()
+            self.confirm_login_allowed(self.user_cache)
+
+        return self.cleaned_data
 
 class EditProfileForm(forms.ModelForm):
     SELLER_ONLY = ("shop_name", "shop_description")
