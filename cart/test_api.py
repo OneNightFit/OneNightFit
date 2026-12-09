@@ -390,3 +390,41 @@ class RentalReadApiTests(APITestCase):
         self.assertEqual(approved["total_earnings"], 25000)
         self.assertEqual(approved["total_rentals"], 1)
         self.assertEqual(approved["active_rentals"], 1)
+
+
+
+class CatalogVisibilityTests(APITestCase):
+    """Produk pending tetap tampil di katalog tetapi tidak bisa dipesan; approved disembunyikan."""
+
+    def setUp(self):
+        self.buyer = make_user("vis-buyer")
+        self.holder = make_user("vis-holder")
+        self.product = make_product(name="Visibility item")
+        self.token = Token.objects.create(user=self.buyer)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+
+    def make_rental(self, status_value):
+        return Rental.objects.create(
+            buyer=self.holder, product_uuid=self.product.pk, product_name=self.product.name,
+            image="", store_slug="s", store_name="S", price_per_day=25000, days=1, total=25000,
+            status=status_value,
+        )
+
+    def test_pending_product_stays_visible_in_catalog(self):
+        self.make_rental(Rental.STATUS_PENDING)
+        self.assertNotIn(self.product.pk, catalog.unavailable_product_ids())
+
+    def test_pending_product_cannot_be_ordered(self):
+        self.make_rental(Rental.STATUS_PENDING)
+        self.assertFalse(catalog.get_product(self.product.pk)["available"])
+        response = self.client.post(ITEMS_URL, {"product_id": str(self.product.pk), "days": 1}, format="json")
+        self.assertEqual(response.status_code, 400)
+
+    def test_approved_product_hidden_from_catalog(self):
+        self.make_rental(Rental.STATUS_APPROVED)
+        self.assertIn(self.product.pk, catalog.unavailable_product_ids())
+
+    def test_returned_product_visible_and_orderable_again(self):
+        self.make_rental(Rental.STATUS_RETURNED)
+        self.assertNotIn(self.product.pk, catalog.unavailable_product_ids())
+        self.assertTrue(catalog.get_product(self.product.pk)["available"])
