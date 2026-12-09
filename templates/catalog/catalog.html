@@ -145,7 +145,7 @@
         const EDIT_URL = "{% url 'api:product-detail' '00000000-0000-0000-0000-000000000000' %}";
         const DELETE_URL = EDIT_URL;
         const WISHLIST_URL = "{% url 'api:product-wishlist' '00000000-0000-0000-0000-000000000000' %}";
-        const CART_URL = "{% url 'cart_api:cart-add' %}";
+        const CART_URL = "{% url 'cart_api:items' %}";
 
         let selectedCategories = JSON.parse(document.getElementById('selected-categories').textContent);
         const searchInput = document.getElementById('catalog-search-input');
