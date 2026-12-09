@@ -412,7 +412,7 @@ class CheckoutAndRentalTests(CartTestMixin, TestCase):
         payload = self.prepare_checkout(self.product)
         make_rental(make_user("other-renter"), self.product)
         # Simulate a concurrent rental after the cart availability was read.
-        with patch("cart.catalog.unavailable_product_ids", return_value=set()):
+        with patch("cart.catalog.unorderable_product_ids", return_value=set()):
             response = self.client.post(reverse("cart:checkout"), payload)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["errors"], [
