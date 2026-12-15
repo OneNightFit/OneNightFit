@@ -26,7 +26,7 @@ class Post(models.Model):
     caption = models.CharField(max_length=1000, blank=True)
 
     # Foto: unggahan user (image) atau URL dari API (image_url)
-    image = models.ImageField(upload_to="inspo/posts/", blank=True)
+    image = models.ImageField(upload_to="inspo/media/", blank=True)
     image_url = models.URLField(blank=True)
 
     # Data dari Fake Store API

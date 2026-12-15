@@ -28,7 +28,7 @@ class Product(models.Model):
     seller = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name='products')
     description = models.TextField()
     image = models.URLField(max_length=1000, null=True, blank=True)
-    image_file = models.ImageField(upload_to="catalog/products/", blank=True)
+    image_file = models.ImageField(upload_to="catalog/media/", blank=True)
     price = models.DecimalField(decimal_places=2, max_digits=10)
     category = models.CharField(max_length=50, choices=PRODUCT_CATEGORY)
     size = models.CharField(max_length=2, choices=SIZE_CHOICES, default=get_random_size)
@@ -72,6 +72,7 @@ class Product(models.Model):
         if not user.is_authenticated:
             return False
         return self.wishlisted_by.filter(id=user.id).exists()
+
 
 class ProductRating(models.Model):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="ratings")
